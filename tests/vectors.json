@@ -1,0 +1,443 @@
+{
+  "_marker": "AIRGAP :: vectors.json :: v1.4.1",
+  "note": "Shared test vectors. Read by tests/test_core.cpp and by airgap.py selftest. If the two implementations disagree on a byte, both suites fail.",
+  "constants": {
+    "sfd": 19322,
+    "sfd_max_errors": 1,
+    "preamble_syms": 32,
+    "header_bytes": 6,
+    "max_payload": 32,
+    "crc_bytes": 2,
+    "frame_ver": 1,
+    "gap_bits": 16,
+    "level_rate_hz": 1000,
+    "sound_fs": 16000,
+    "sound_n": 64,
+    "mark_hz": 3500,
+    "space_hz": 4500,
+    "version": "1.4.1"
+  },
+  "profiles": [
+    {
+      "name": "LIGHT-SLOW",
+      "phy": "light",
+      "half_us": 66667,
+      "half_q8": 17067,
+      "raw_bps": 7.5,
+      "payload_bps_32": 5.0,
+      "bytes_per_sec_32": 0.625,
+      "units": "4 frames at 60 Hz"
+    },
+    {
+      "name": "LIGHT-STD",
+      "phy": "light",
+      "half_us": 33333,
+      "half_q8": 8533,
+      "raw_bps": 15.0,
+      "payload_bps_32": 10.0,
+      "bytes_per_sec_32": 1.25,
+      "units": "2 frames at 60 Hz"
+    },
+    {
+      "name": "LIGHT-FAST",
+      "phy": "light",
+      "half_us": 16667,
+      "half_q8": 4267,
+      "raw_bps": 29.999,
+      "payload_bps_32": 20.0,
+      "bytes_per_sec_32": 2.5,
+      "units": "1 frame at 60 Hz"
+    },
+    {
+      "name": "SOUND-SLOW",
+      "phy": "sound",
+      "half_us": 16000,
+      "half_q8": 4096,
+      "raw_bps": 31.25,
+      "payload_bps_32": 20.833,
+      "bytes_per_sec_32": 2.604,
+      "units": "4 blocks of 4 ms"
+    },
+    {
+      "name": "SOUND-STD",
+      "phy": "sound",
+      "half_us": 8000,
+      "half_q8": 2048,
+      "raw_bps": 62.5,
+      "payload_bps_32": 41.667,
+      "bytes_per_sec_32": 5.208,
+      "units": "2 blocks of 4 ms"
+    },
+    {
+      "name": "SOUND-FAST",
+      "phy": "sound",
+      "half_us": 4000,
+      "half_q8": 1024,
+      "raw_bps": 125.0,
+      "payload_bps_32": 83.333,
+      "bytes_per_sec_32": 10.417,
+      "units": "1 block of 4 ms"
+    }
+  ],
+  "crc": [
+    {
+      "note": "empty",
+      "hex": "",
+      "crc": 65535
+    },
+    {
+      "note": "check123456789",
+      "hex": "313233343536373839",
+      "crc": 10673
+    },
+    {
+      "note": "zero",
+      "hex": "00",
+      "crc": 57840
+    },
+    {
+      "note": "ff",
+      "hex": "ff",
+      "crc": 65280
+    },
+    {
+      "note": "airgap",
+      "hex": "414952474150",
+      "crc": 64722
+    },
+    {
+      "note": "aa55",
+      "hex": "aa55",
+      "crc": 58858
+    },
+    {
+      "note": "hdr_example",
+      "hex": "110309044b7adeadbeef",
+      "crc": 39340
+    },
+    {
+      "note": "all32",
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "crc": 9139
+    }
+  ],
+  "manchester": [
+    {
+      "byte": 0,
+      "encoded": "aaaa"
+    },
+    {
+      "byte": 255,
+      "encoded": "5555"
+    },
+    {
+      "byte": 170,
+      "encoded": "6666"
+    },
+    {
+      "byte": 85,
+      "encoded": "9999"
+    },
+    {
+      "byte": 75,
+      "encoded": "9a65"
+    },
+    {
+      "byte": 122,
+      "encoded": "9566"
+    },
+    {
+      "byte": 1,
+      "encoded": "aaa9"
+    },
+    {
+      "byte": 128,
+      "encoded": "6aaa"
+    },
+    {
+      "byte": 60,
+      "encoded": "a55a"
+    }
+  ],
+  "headers": [
+    {
+      "note": "first",
+      "ver": 1,
+      "phy": 0,
+      "flags": 0,
+      "seq": 0,
+      "total": 8,
+      "len": 32,
+      "xferid": 0,
+      "hex": "100008200000"
+    },
+    {
+      "note": "last_light",
+      "ver": 1,
+      "phy": 0,
+      "flags": 1,
+      "seq": 7,
+      "total": 8,
+      "len": 5,
+      "xferid": 48879,
+      "hex": "11070805beef"
+    },
+    {
+      "note": "fec_sound",
+      "ver": 1,
+      "phy": 1,
+      "flags": 2,
+      "seq": 200,
+      "total": 0,
+      "len": 32,
+      "xferid": 4660,
+      "hex": "16c800201234"
+    },
+    {
+      "note": "both_flags",
+      "ver": 1,
+      "phy": 1,
+      "flags": 3,
+      "seq": 255,
+      "total": 255,
+      "len": 0,
+      "xferid": 65535,
+      "hex": "17ffff00ffff"
+    }
+  ],
+  "fec": [
+    {
+      "note": "one",
+      "payload": "00",
+      "encoded": "0000"
+    },
+    {
+      "note": "ff",
+      "payload": "ff",
+      "encoded": "fffc"
+    },
+    {
+      "note": "a",
+      "payload": "41",
+      "encoded": "216c"
+    },
+    {
+      "note": "word",
+      "payload": "414952474150",
+      "encoded": "100aba0505964c6beaf7c0"
+    },
+    {
+      "note": "full",
+      "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "encoded": "00005555000055550055005500550055050505050505050511111111bbbbbbbb14144141bebeebeb055050050550500514411441beebbeeb"
+    }
+  ],
+  "frames": [
+    {
+      "note": "light_first",
+      "seq": 0,
+      "total": 3,
+      "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "xferid": 4660,
+      "phy": 0,
+      "last": 0,
+      "fec": 0,
+      "frame": "aaaaaaaa4b7a100003201234000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fe149"
+    },
+    {
+      "note": "light_last",
+      "seq": 2,
+      "total": 3,
+      "payload": "7461696c",
+      "xferid": 4660,
+      "phy": 0,
+      "last": 1,
+      "fec": 0,
+      "frame": "aaaaaaaa4b7a1102030412347461696cf955"
+    },
+    {
+      "note": "sound_fec",
+      "seq": 1,
+      "total": 2,
+      "payload": "414952474150",
+      "xferid": 49374,
+      "phy": 1,
+      "last": 0,
+      "fec": 1,
+      "frame": "aaaaaaaa4b7a16010206c0de100aba0505964c6beaf7c06ea9"
+    },
+    {
+      "note": "empty_payload",
+      "seq": 9,
+      "total": 0,
+      "payload": "",
+      "xferid": 1,
+      "phy": 1,
+      "last": 1,
+      "fec": 0,
+      "frame": "aaaaaaaa4b7a150900000001efc8"
+    }
+  ],
+  "auth": {
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "key_bytes": 32,
+    "counter_bytes": 4,
+    "tag_bytes": 8,
+    "flag_auth": 4,
+    "fingerprint": 1661848873,
+    "sha256": [
+      {
+        "note": "empty",
+        "data": "",
+        "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "note": "abc",
+        "data": "616263",
+        "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      {
+        "note": "nist_two_block",
+        "data": "6162636462636465636465666465666765666768666768696768696a68696a6b696a6b6c6a6b6c6d6b6c6d6e6c6d6e6f6d6e6f706e6f7071",
+        "digest": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+      },
+      {
+        "note": "block_exact",
+        "data": "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+        "digest": "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+      },
+      {
+        "note": "block_plus",
+        "data": "6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+        "digest": "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"
+      }
+    ],
+    "hmac": [
+      {
+        "note": "zeros",
+        "key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "data": "",
+        "tag": "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"
+      },
+      {
+        "note": "rfc4231_1",
+        "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        "data": "4869205468657265",
+        "tag": "198a607eb44bfbc69903a0f1cf2bbdc5ba0aa3f3d9ae3c1c7a3b1696a0b68cf7"
+      },
+      {
+        "note": "rfc4231_2",
+        "key": "4a65666500000000000000000000000000000000000000000000000000000000",
+        "data": "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
+        "tag": "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+      },
+      {
+        "note": "rfc4231_3",
+        "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "tag": "cdcb1220d1ecccea91e53aba3092f962e549fe6ce9ed7fdc43191fbde45c30b0"
+      },
+      {
+        "note": "airgap_key",
+        "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "data": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "tag": "c31a7fb7648a830a8104434cd9cc3fdab78b18004323731d31cd8be81abad62c"
+      }
+    ]
+  },
+  "auth_frames": [
+    {
+      "note": "auth_light",
+      "seq": 0,
+      "total": 2,
+      "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "xferid": 4660,
+      "phy": 0,
+      "last": 0,
+      "fec": 0,
+      "counter": 1,
+      "frame": "aaaaaaaa4b7a100002a01234000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001c632e3cb734814c5db14"
+    },
+    {
+      "note": "auth_last",
+      "seq": 1,
+      "total": 2,
+      "payload": "7461696c",
+      "xferid": 4660,
+      "phy": 0,
+      "last": 1,
+      "fec": 0,
+      "counter": 1592639215,
+      "frame": "aaaaaaaa4b7a1101028412347461696c5eedbeef9c11c55e48d8453c254f"
+    },
+    {
+      "note": "auth_fec_sound",
+      "seq": 3,
+      "total": 4,
+      "payload": "414952474150",
+      "xferid": 49374,
+      "phy": 1,
+      "last": 0,
+      "fec": 1,
+      "counter": 7,
+      "frame": "aaaaaaaa4b7a16030486c0de100aba0505964c6beaf7c000000007b1df2273b94623a4baa4"
+    },
+    {
+      "note": "auth_empty",
+      "seq": 9,
+      "total": 0,
+      "payload": "",
+      "xferid": 1,
+      "phy": 1,
+      "last": 1,
+      "fec": 0,
+      "counter": 4294967295,
+      "frame": "aaaaaaaa4b7a150900800001fffffffff6b1d6df7f5b7b1be7c1"
+    }
+  ],
+  "spatial": {
+    "max_lanes": 4,
+    "broadcast_bits": 48,
+    "frame": "aaaaaaaa4b7a100406085a5a7374726970656421d193",
+    "payload": "7374726970656421",
+    "seq": 4,
+    "total": 6,
+    "xferid": 23130,
+    "cases": [
+      {
+        "lanes": 1,
+        "symbols": 176,
+        "bits": [
+          "10101010101010101010101010101010010010110111101000010000000001000000011000001000010110100101101001110011011101000111001001101001011100000110010101100100001000011101000110010011"
+        ]
+      },
+      {
+        "lanes": 2,
+        "symbols": 112,
+        "bits": [
+          "1010101010101010101010101010101001001011011110100000000000010010001100110101010001010110010001000100010010001001",
+          "1010101010101010101010101010101001001011011110100100001000100000110011001101111011001001110010111010000111010101"
+        ]
+      },
+      {
+        "lanes": 3,
+        "symbols": 91,
+        "bits": [
+          "1010101010101010101010101010101001001011011110100100000100011000011100100001001100000100111",
+          "1010101010101010101010101010101001001011011110100000100101000011101110111111000010010110001",
+          "1010101010101010101010101010101001001011011110100000000000011110100101001001010111000101000"
+        ]
+      },
+      {
+        "lanes": 4,
+        "symbols": 80,
+        "bits": [
+          "10101010101010101010101010101010010010110111101000000001010100000001000000001010",
+          "10101010101010101010101010101010010010110111101000010100101010111010101111001000",
+          "10101010101010101010101010101010010010110111101000000100010111101110101010100001",
+          "10101010101010101010101010101010010010110111101010000000101011101001100100011111"
+        ]
+      }
+    ]
+  }
+}

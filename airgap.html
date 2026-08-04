@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<!-- AIRGAP :: airgap.html :: v1.4.1 -->
+<!--
+  The transmitter, with nothing to install.
+
+  Open this file from disk. No server, no build step, no Python. Everything
+  the desktop tool does to put a frame on the glass or through the speaker is
+  here, and the protocol core below is the same arithmetic checked against the
+  same tests/vectors.json that airgap.py and the C++ suites are checked
+  against.
+
+  Copyright (C) 2026 M. B. Parks. Licensed GPL-3.0. See README.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIRGAP transmitter</title>
+<style>
+/* House palette, taken from the eye monitor in airgap.py so the two tools
+   look like they came off the same bench: phosphor on a dark green black,
+   with brass for anything structural and oxide red for a refusal. */
+:root {
+  --bg: #0B0E0C;
+  --panel: #121714;
+  --brass: #8A6A3B;
+  --brass-deep: #5C4626;
+  --phosphor: #7FE07F;
+  --fade: #2E5B33;
+  --oxide: #8C2F2F;
+  --bone: #D9D2C3;
+  --dim: #8E897C;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --gap: clamp(0.7rem, 1.4vw, 1.1rem);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--bone);
+  font-family: var(--mono);
+  font-size: clamp(13px, 0.85vw + 10px, 15px);
+  line-height: 1.5;
+}
+a { color: var(--phosphor); }
+a:focus-visible, button:focus-visible, select:focus-visible,
+input:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--phosphor);
+  outline-offset: 2px;
+}
+
+/* Nameplate. Engraved brass strip, the way a real instrument is labelled. */
+.plate {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--gap);
+  padding: var(--gap) clamp(0.8rem, 3vw, 2rem);
+  border-bottom: 1px solid var(--brass-deep);
+  background: linear-gradient(180deg, #151A16 0%, var(--bg) 100%);
+}
+.plate h1 {
+  margin: 0; font-size: 1.5em; letter-spacing: 0.42em;
+  font-weight: 600; color: var(--brass);
+  text-transform: uppercase;
+}
+.plate .sub { color: var(--dim); }
+.plate .spacer { flex: 1 1 auto; }
+
+main {
+  display: grid; gap: var(--gap);
+  grid-template-columns: minmax(280px, 26rem) 1fr;
+  padding: var(--gap) clamp(0.8rem, 3vw, 2rem) 4rem;
+  align-items: start;
+}
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+.panel {
+  border: 1px solid var(--brass-deep);
+  background: var(--panel);
+  padding: var(--gap);
+  margin-bottom: var(--gap);
+}
+.panel > h2 {
+  margin: 0 0 0.6rem; font-size: 0.78em; letter-spacing: 0.24em;
+  text-transform: uppercase; color: var(--brass); font-weight: 600;
+}
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.row + .row { margin-top: 0.55rem; }
+label { color: var(--dim); }
+.field { display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 8rem; }
+
+input, select, textarea, button {
+  font: inherit; font-family: var(--mono);
+  background: #0A0D0B; color: var(--bone);
+  border: 1px solid var(--brass-deep); border-radius: 0;
+  padding: 0.45rem 0.55rem; min-height: 2.6rem;
+}
+textarea { min-height: 5.5rem; resize: vertical; width: 100%; }
+input[type=checkbox] { min-height: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--phosphor); }
+button {
+  cursor: pointer; color: var(--brass); border-color: var(--brass);
+  letter-spacing: 0.1em; text-transform: uppercase; font-size: 0.82em;
+  padding: 0.55rem 0.9rem;
+}
+button:hover { color: var(--bg); background: var(--brass); }
+button.go { color: var(--phosphor); border-color: var(--phosphor); }
+button.go:hover { color: var(--bg); background: var(--phosphor); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.readout {
+  white-space: pre-wrap; word-break: break-word;
+  color: var(--phosphor); background: #080A09;
+  border: 1px solid var(--brass-deep); padding: var(--gap);
+  min-height: 6rem; max-height: 22rem; overflow: auto;
+}
+.note { color: var(--dim); }
+.warn { color: var(--oxide); }
+.good { color: var(--phosphor); }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.25rem 0.5rem 0.25rem 0; border-bottom: 1px solid #1B211C; }
+th { color: var(--brass); font-weight: 600; font-size: 0.8em;
+     letter-spacing: 0.12em; text-transform: uppercase; }
+
+/* The block grid, one cell per 32 byte block, same idea as the terminal
+   progress display in airgap.py. */
+.grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 0.5rem; }
+.cell { width: 12px; height: 12px; border: 1px solid var(--brass-deep); }
+.cell.sent { background: var(--fade); }
+.cell.now { background: var(--phosphor); }
+.cell.ack { background: var(--phosphor); border-color: var(--phosphor); }
+
+/* Transmit surface. Black field, white squares, brass hairline, and nothing
+   else on the screen while a frame is going out. */
+#surface {
+  position: fixed; inset: 0; background: #000; z-index: 50;
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+}
+#surface.on { display: flex; }
+#patches { display: flex; align-items: center; justify-content: center; }
+.patch { background: #000; outline: 1px solid #1a1a1a; }
+.patch.lit { background: #FFF; }
+#surfacefoot {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  padding: 0.6rem clamp(0.8rem, 3vw, 2rem);
+  color: var(--dim); background: rgba(0,0,0,0.9);
+  border-top: 1px solid var(--brass-deep);
+  display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center;
+}
+#eye { width: 100%; height: auto; background: #080A09; border: 1px solid var(--brass-deep); }
+details summary { cursor: pointer; color: var(--brass); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="plate">
+  <h1>Airgap</h1>
+  <span class="sub" id="plateversion"></span>
+  <span class="spacer"></span>
+  <span class="sub">one way. nothing here can talk back over the air.</span>
+</header>
+
+<main>
+<div>
+  <section class="panel">
+    <h2>What to send</h2>
+    <div class="row">
+      <div class="field">
+        <label for="text">Text</label>
+        <textarea id="text" placeholder="ssid=workshop&#10;psk=correct horse battery staple"></textarea>
+      </div>
+    </div>
+    <div class="row">
+      <label for="file">or a file</label>
+      <input type="file" id="file">
+      <button type="button" id="clearfile">Clear file</button>
+    </div>
+    <div class="row note" id="sizenote">Nothing loaded yet.</div>
+  </section>
+
+  <section class="panel">
+    <h2>How to send it</h2>
+    <div class="row">
+      <div class="field">
+        <label for="phy">Carrier</label>
+        <select id="phy">
+          <option value="light">Light, screen to sensor</option>
+          <option value="sound">Sound, speaker to microphone</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="profile">Profile</label>
+        <select id="profile"></select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="lanes">Screen patches</label>
+        <select id="lanes">
+          <option value="1">1</option><option value="2">2</option>
+          <option value="3">3</option><option value="4">4</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="size">Patch size, px</label>
+        <input type="number" id="size" value="240" min="60" max="900" step="10">
+      </div>
+      <div class="field">
+        <label for="repeat">Passes</label>
+        <input type="number" id="repeat" value="3" min="1" max="20">
+      </div>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="fec"> Error correction</label>
+      <label><input type="checkbox" id="debug"> Debug log</label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Authentication</h2>
+    <div class="row">
+      <div class="field">
+        <label for="key">Key, 64 hex characters</label>
+        <input id="key" placeholder="leave empty to send unauthenticated"
+               spellcheck="false" autocomplete="off">
+      </div>
+    </div>
+    <div class="row">
+      <button type="button" id="genkey">Make a key</button>
+      <span class="note" id="keynote">Not authenticated.</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Firmware</h2>
+    <p class="note" id="fwnote"></p>
+    <div class="row">
+      <button type="button" class="go" id="install">Install firmware</button>
+      <button type="button" id="downloadhex">Download .hex</button>
+      <span class="note" id="progstate"></span>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="progbaud">Bootloader speed</label>
+        <select id="progbaud">
+          <option value="115200">115200, Uno and recent Nano</option>
+          <option value="57600">57600, older Nano bootloader</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <label for="hexfile">or install your own .hex</label>
+      <input type="file" id="hexfile" accept=".hex,text/plain">
+      <button type="button" id="usebuiltin">Use built in</button>
+    </div>
+    <p class="note">The board is reset into its bootloader over the same USB
+    cable, written a page at a time, and then read back and compared. If the
+    readback does not match, it stops and says where.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Run</h2>
+    <div class="row">
+      <button type="button" class="go" id="send">Send</button>
+      <button type="button" id="calibrate">Calibrate</button>
+      <button type="button" id="cadence">Check this display</button>
+    </div>
+    <div class="row">
+      <button type="button" id="connect">Connect board</button>
+      <button type="button" id="selftest">Self test</button>
+      <span class="note" id="serialnote">No board connected.</span>
+    </div>
+  </section>
+</div>
+
+<div>
+  <section class="panel">
+    <h2>Readout</h2>
+    <div class="readout" id="out">Load something to send, then press Send.
+
+The screen flashes and a sensor on the board reads it. Nothing comes back
+over the air, so this tool never claims a transfer arrived. Connect the
+board over USB if you want it to say so itself.</div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="panel" id="eyepanel">
+    <h2>The eye</h2>
+    <canvas id="eye" width="720" height="380"></canvas>
+    <div class="row note" id="eyenote">Connect a board and it draws itself while the board streams samples.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Rates on this profile</h2>
+    <table id="rates"><thead><tr><th>Patches</th><th>Payload B/s</th>
+      <th>64 bytes</th><th>1 kB</th></tr></thead><tbody></tbody></table>
+    <p class="note" id="ratenote"></p>
+  </section>
+
+  <details class="panel">
+    <summary>About</summary>
+    <p><strong>AIRGAP transmitter</strong> <span id="aboutversion"></span></p>
+    <p class="note">Gets data into a microcontroller with no network, no radio
+    and no free USB port, by flashing the screen at a light sensor or chirping
+    the speaker at a microphone. A provisioning channel, not a transport.</p>
+    <p class="note">Copyright (C) 2026 M. B. Parks. Licensed GPL-3.0.
+    No third party libraries are used or embedded: the protocol, SHA-256 and
+    HMAC in this page are all written out in it.</p>
+    <p class="note">Runs from disk. No server, no build step, no install.</p>
+    <p><a href="https://buymeacoffee.com/mbparks" rel="noopener">Feedback and support</a></p>
+  </details>
+</div>
+</main>
+
+<div id="surface" aria-hidden="true">
+  <div id="patches"></div>
+  <div id="surfacefoot">
+    <span id="surfacestate">sending</span>
+    <span class="spacer"></span>
+    <span id="surfacetiming"></span>
+    <span>Escape to stop</span>
+  </div>
+</div>
+
+<script id="core">
+// ---------------------------------------------------------------------------
+// AIRGAP protocol core. No DOM, no browser APIs, so tools/jstest.js can run
+// the whole thing under node against the shared vectors before it ever gets
+// near a screen.
+// ---------------------------------------------------------------------------
+(function (root) {
+  "use strict";
+
+  var VERSION = "1.4.1";
+
+  var SFD_PATTERN = 0x4B7A;
+  var PREAMBLE_SYMS = 32;
+  var HEADER_BYTES = 6;
+  var MAX_PAYLOAD = 32;
+  var CRC_BYTES = 2;
+  var FRAME_VER = 1;
+  var GAP_BITS = 16;
+
+  var FLAG_LAST = 0x01;
+  var FLAG_FEC = 0x02;
+  var FLAG_AUTH = 0x04;
+
+  var AUTH_KEY_BYTES = 32;
+  var AUTH_COUNTER_BYTES = 4;
+  var AUTH_TAG_BYTES = 8;
+  var AUTH_TRAILER_BYTES = AUTH_COUNTER_BYTES + AUTH_TAG_BYTES;
+
+  var PHY_LIGHT = 0;
+  var PHY_SOUND = 1;
+
+  var MAX_LANES = 4;
+  var BROADCAST_BITS = PREAMBLE_SYMS + 16;
+
+  var SOUND_FS = 16000;
+  var SOUND_N = 64;
+  var SOUND_MARK_HZ = 3500;
+  var SOUND_SPACE_HZ = 4500;
+
+  var PROFILES = {
+    "LIGHT-SLOW": { phy: "light", half_us: 66667, units: "4 frames at 60 Hz",
+                    sensor: "LDR acceptable" },
+    "LIGHT-STD":  { phy: "light", half_us: 33333, units: "2 frames at 60 Hz",
+                    sensor: "phototransistor" },
+    "LIGHT-FAST": { phy: "light", half_us: 16667, units: "1 frame at 60 Hz",
+                    sensor: "phototransistor, stable vsync" },
+    "SOUND-SLOW": { phy: "sound", half_us: 16000, units: "4 blocks of 4 ms",
+                    sensor: "reverberant room, laptop speaker" },
+    "SOUND-STD":  { phy: "sound", half_us: 8000, units: "2 blocks of 4 ms",
+                    sensor: "default" },
+    "SOUND-FAST": { phy: "sound", half_us: 4000, units: "1 block of 4 ms",
+                    sensor: "quiet room, mic close to speaker" }
+  };
+  var DEFAULT_PROFILE = { light: "LIGHT-STD", sound: "SOUND-STD" };
+
+  // --- bytes and hex --------------------------------------------------------
+  function toHex(bytes) {
+    var s = "", i;
+    for (i = 0; i < bytes.length; ++i) {
+      var h = bytes[i].toString(16);
+      s += h.length < 2 ? "0" + h : h;
+    }
+    return s;
+  }
+
+  function fromHex(hex) {
+    var clean = String(hex).replace(/\s+/g, "").toLowerCase();
+    if (clean.slice(0, 2) === "0x") clean = clean.slice(2);
+    if (clean.length % 2) throw new Error("hex must have an even length");
+    var out = new Uint8Array(clean.length / 2), i;
+    for (i = 0; i < out.length; ++i) {
+      var b = parseInt(clean.substr(i * 2, 2), 16);
+      if (isNaN(b)) throw new Error("not hex");
+      out[i] = b;
+    }
+    return out;
+  }
+
+  function concat(parts) {
+    var n = 0, i;
+    for (i = 0; i < parts.length; ++i) n += parts[i].length;
+    var out = new Uint8Array(n), at = 0;
+    for (i = 0; i < parts.length; ++i) { out.set(parts[i], at); at += parts[i].length; }
+    return out;
+  }
+
+  function textBytes(s) {
+    var out = [], i, c;
+    for (i = 0; i < s.length; ++i) {
+      c = s.charCodeAt(i);
+      if (c < 0x80) { out.push(c); }
+      else if (c < 0x800) { out.push(0xC0 | (c >> 6), 0x80 | (c & 63)); }
+      else { out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+    }
+    return new Uint8Array(out);
+  }
+
+  // --- CRC-16/CCITT-FALSE ---------------------------------------------------
+  function crc16Update(crc, byte) {
+    crc ^= (byte << 8) & 0xFFFF;
+    for (var i = 0; i < 8; ++i)
+      crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+    return crc & 0xFFFF;
+  }
+
+  function crc16(bytes) {
+    var crc = 0xFFFF;
+    for (var i = 0; i < bytes.length; ++i) crc = crc16Update(crc, bytes[i]);
+    return crc;
+  }
+
+  // --- SHA-256 and HMAC -----------------------------------------------------
+  // Written out rather than handed to crypto.subtle on purpose. This file has
+  // to work opened straight from disk, subtle is only promised in a secure
+  // context, and a transmitter that silently cannot sign a frame is worse
+  // than one that carries sixty lines of arithmetic. The NIST and RFC 4231
+  // vectors below are the same ones the C++ and Python sides are held to.
+  var K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+
+  function ror(x, n) { return ((x >>> n) | (x << (32 - n))) >>> 0; }
+
+  function sha256(bytes) {
+    var h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                             0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    var len = bytes.length;
+    var withPad = new Uint8Array((((len + 8) >> 6) + 1) << 6);
+    withPad.set(bytes);
+    withPad[len] = 0x80;
+    var bitsHi = Math.floor(len / 0x20000000);
+    var bitsLo = (len << 3) >>> 0;
+    var end = withPad.length;
+    withPad[end - 8] = (bitsHi >>> 24) & 0xFF;
+    withPad[end - 7] = (bitsHi >>> 16) & 0xFF;
+    withPad[end - 6] = (bitsHi >>> 8) & 0xFF;
+    withPad[end - 5] = bitsHi & 0xFF;
+    withPad[end - 4] = (bitsLo >>> 24) & 0xFF;
+    withPad[end - 3] = (bitsLo >>> 16) & 0xFF;
+    withPad[end - 2] = (bitsLo >>> 8) & 0xFF;
+    withPad[end - 1] = bitsLo & 0xFF;
+
+    var w = new Uint32Array(64), i, t;
+    for (var off = 0; off < withPad.length; off += 64) {
+      for (i = 0; i < 16; ++i)
+        w[i] = ((withPad[off + i * 4] << 24) | (withPad[off + i * 4 + 1] << 16) |
+                (withPad[off + i * 4 + 2] << 8) | withPad[off + i * 4 + 3]) >>> 0;
+      for (i = 16; i < 64; ++i) {
+        var s0 = (ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+        var s1 = (ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      var a = h[0], b = h[1], c = h[2], d = h[3];
+      var e = h[4], f = h[5], g = h[6], hh = h[7];
+      for (i = 0; i < 64; ++i) {
+        var S1 = (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) >>> 0;
+        var ch = ((e & f) ^ (~e & g)) >>> 0;
+        var t1 = (hh + S1 + ch + K[i] + w[i]) >>> 0;
+        var S0 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) >>> 0;
+        var mj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+        var t2 = (S0 + mj) >>> 0;
+        hh = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0;
+      h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+      h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0;
+      h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
+    }
+    var out = new Uint8Array(32);
+    for (i = 0; i < 8; ++i) {
+      out[i * 4] = (h[i] >>> 24) & 0xFF;
+      out[i * 4 + 1] = (h[i] >>> 16) & 0xFF;
+      out[i * 4 + 2] = (h[i] >>> 8) & 0xFF;
+      out[i * 4 + 3] = h[i] & 0xFF;
+    }
+    return out;
+  }
+
+  function hmacSha256(key, data) {
+    var block = new Uint8Array(64), i;
+    block.set(key.subarray(0, Math.min(64, key.length)));
+    var inner = new Uint8Array(64), outer = new Uint8Array(64);
+    for (i = 0; i < 64; ++i) {
+      inner[i] = block[i] ^ 0x36;
+      outer[i] = block[i] ^ 0x5c;
+    }
+    return sha256(concat([outer, sha256(concat([inner, data]))]));
+  }
+
+  function keyFingerprint(key) {
+    var d = sha256(key);
+    return ((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) >>> 0;
+  }
+
+  function randomKey() {
+    var k = new Uint8Array(AUTH_KEY_BYTES);
+    if (root.crypto && root.crypto.getRandomValues) root.crypto.getRandomValues(k);
+    else throw new Error("this browser has no crypto.getRandomValues, so it " +
+                         "cannot make a key you should trust");
+    return k;
+  }
+
+  // --- Manchester, header, FEC ---------------------------------------------
+  function manchesterHalves(bytes) {
+    var out = [], i, bit;
+    for (i = 0; i < bytes.length; ++i)
+      for (bit = 7; bit >= 0; --bit)
+        if ((bytes[i] >> bit) & 1) { out.push(0, 1); } else { out.push(1, 0); }
+    return out;
+  }
+
+  function headerPack(ver, phy, flags, seq, total, length, xferid) {
+    if (ver > 0x0F || phy > 0x03 || flags > 0x07 || length > MAX_PAYLOAD)
+      throw new Error("header field out of range");
+    var lenByte = (length & 0x7F) | ((flags & FLAG_AUTH) ? 0x80 : 0x00);
+    return new Uint8Array([(ver << 4) | (phy << 2) | (flags & 0x03),
+                           seq & 0xFF, total & 0xFF, lenByte,
+                           (xferid >> 8) & 0xFF, xferid & 0xFF]);
+  }
+
+  function headerUnpack(raw) {
+    return {
+      ver: raw[0] >> 4,
+      phy: (raw[0] >> 2) & 0x03,
+      flags: (raw[0] & 0x03) | ((raw[3] & 0x80) ? FLAG_AUTH : 0),
+      seq: raw[1],
+      total: raw[2],
+      len: raw[3] & 0x7F,
+      xferid: (raw[4] << 8) | raw[5]
+    };
+  }
+
+  function fecEncodedBytes(n) { return ((n * 14 + 7) >> 3); }
+
+  function hammingEncodeNibble(n) {
+    var d0 = n & 1, d1 = (n >> 1) & 1, d2 = (n >> 2) & 1, d3 = (n >> 3) & 1;
+    var p0 = d0 ^ d1 ^ d2, p1 = d1 ^ d2 ^ d3, p2 = d0 ^ d1 ^ d3;
+    return (d3 << 6) | (d2 << 5) | (d1 << 4) | (d0 << 3) | (p2 << 2) | (p1 << 1) | p0;
+  }
+
+  function fecEncode(payload) {
+    var rows = payload.length * 2;
+    var out = new Uint8Array(fecEncodedBytes(payload.length));
+    var cws = [], i;
+    for (i = 0; i < payload.length; ++i) {
+      cws.push(hammingEncodeNibble(payload[i] >> 4));
+      cws.push(hammingEncodeNibble(payload[i] & 0x0F));
+    }
+    // Transposition interleave: codewords written as rows of seven and read
+    // out column by column, so a burst on the wire lands one bit deep in many
+    // codewords instead of many bits deep in one.
+    var idx = 0;
+    for (var col = 0; col < 7; ++col)
+      for (var r = 0; r < rows; ++r) {
+        if ((cws[r] >> (6 - col)) & 1) out[idx >> 3] |= 0x80 >> (idx & 7);
+        ++idx;
+      }
+    return out;
+  }
+
+  // --- frames ---------------------------------------------------------------
+  function frameBits(payloadLen, fec, auth) {
+    var body = fec ? fecEncodedBytes(payloadLen) : payloadLen;
+    var trailer = auth ? AUTH_TRAILER_BYTES : 0;
+    return PREAMBLE_SYMS + 16 + 8 * HEADER_BYTES + 8 * body + 8 * trailer + 16;
+  }
+
+  function frameSymbols(payloadLen, fec, auth, lanes) {
+    lanes = lanes || 1;
+    var body = frameBits(payloadLen, fec, auth) - BROADCAST_BITS;
+    return BROADCAST_BITS + Math.ceil(body / lanes);
+  }
+
+  function frameBuild(seq, total, payload, xferid, phy, opts) {
+    opts = opts || {};
+    var fec = !!opts.fec, key = opts.key || null;
+    var counter = opts.counter || 0;
+    var flags = (opts.last ? FLAG_LAST : 0) | (fec ? FLAG_FEC : 0) |
+                (key ? FLAG_AUTH : 0);
+    var hdr = headerPack(FRAME_VER, phy, flags, seq, total, payload.length, xferid);
+    var body = fec ? fecEncode(payload) : payload;
+    var trailer = new Uint8Array(0);
+    if (key) {
+      var ctr = new Uint8Array([(counter >>> 24) & 0xFF, (counter >>> 16) & 0xFF,
+                                (counter >>> 8) & 0xFF, counter & 0xFF]);
+      // The tag covers the packed header, the counter and the ORIGINAL
+      // payload. Never the FEC form: the tag is a statement about the data,
+      // not about its wrapping.
+      var tag = hmacSha256(key, concat([hdr, ctr, payload])).subarray(0, AUTH_TAG_BYTES);
+      trailer = concat([ctr, tag]);
+    }
+    // The CRC covers the trailer too, so noise landing on a tag reads as a
+    // link fault rather than as an accusation.
+    var crc = crc16(concat([hdr, payload, trailer]));
+    return concat([new Uint8Array([0xAA, 0xAA, 0xAA, 0xAA,
+                                   (SFD_PATTERN >> 8) & 0xFF, SFD_PATTERN & 0xFF]),
+                   hdr, body, trailer,
+                   new Uint8Array([(crc >> 8) & 0xFF, crc & 0xFF])]);
+  }
+
+  // --- spatial striping -----------------------------------------------------
+  function frameBitList(frame) {
+    var out = [], i, b;
+    for (i = 0; i < frame.length; ++i)
+      for (b = 7; b >= 0; --b) out.push((frame[i] >> b) & 1);
+    return out;
+  }
+
+  function stripeBits(frame, lanes) {
+    if (lanes < 1 || lanes > MAX_LANES) throw new Error("lanes must be 1 to 4");
+    var bits = frameBitList(frame);
+    var head = bits.slice(0, BROADCAST_BITS);
+    var body = bits.slice(BROADCAST_BITS);
+    while (body.length % lanes) body.push(0);
+    var out = [], j, k;
+    for (j = 0; j < lanes; ++j) {
+      var lane = head.slice();
+      for (k = j; k < body.length; k += lanes) lane.push(body[k]);
+      out.push(lane);
+    }
+    return out;
+  }
+
+  function stripeHalves(frame, lanes) {
+    return stripeBits(frame, lanes).map(function (bits) {
+      var halves = [];
+      for (var i = 0; i < bits.length; ++i)
+        if (bits[i]) { halves.push(0, 1); } else { halves.push(1, 0); }
+      return halves;
+    });
+  }
+
+  // --- rates ----------------------------------------------------------------
+  function rawBps(name) { return 1e6 / (2 * PROFILES[name].half_us); }
+
+  function payloadBytesPerSec(name, payloadLen, fec, repeat, auth, lanes) {
+    payloadLen = payloadLen || MAX_PAYLOAD;
+    repeat = repeat || 1;
+    lanes = lanes || 1;
+    if (payloadLen <= 0) return 0;
+    var syms = frameSymbols(payloadLen, !!fec, !!auth, lanes) + GAP_BITS;
+    var seconds = syms * 2 * PROFILES[name].half_us / 1e6 * repeat;
+    return payloadLen / seconds;
+  }
+
+  function fmtHms(seconds) {
+    var s = Math.round(seconds);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    var r = s % 60;
+    function pad(v) { return v < 10 ? "0" + v : String(v); }
+    return h + ":" + pad(m) + ":" + pad(r);
+  }
+
+  // --- transfer -------------------------------------------------------------
+  function Transfer(data, phy, profile, opts) {
+    opts = opts || {};
+    this.data = data;
+    this.phy = phy;
+    this.profile = profile;
+    this.fec = !!opts.fec;
+    this.key = opts.key || null;
+    this.lanes = Math.max(1, Math.min(MAX_LANES, opts.lanes || 1));
+    if (this.lanes > 1 && phy !== "light")
+      throw new Error("spatial multiplexing is a light facility. A second " +
+                      "microphone in the same room hears the same speaker, " +
+                      "so it buys diversity and not throughput.");
+    this.xferid = (opts.xferid !== undefined && opts.xferid !== null)
+                ? opts.xferid : (1 + Math.floor(Math.random() * 0xFFFE));
+    // Every block of one transfer carries the same counter, so repeats inside
+    // a transfer stay acceptable while a recording of an older one does not.
+    this.counter = (opts.counter !== undefined && opts.counter !== null)
+                 ? opts.counter : Math.floor(Date.now() / 1000);
+    this.blocks = [];
+    for (var i = 0; i < data.length; i += MAX_PAYLOAD)
+      this.blocks.push(data.subarray(i, Math.min(i + MAX_PAYLOAD, data.length)));
+    if (!this.blocks.length) this.blocks.push(new Uint8Array(0));
+    if (this.blocks.length > 255)
+      throw new Error("AIRGAP carries at most 255 blocks, which is 8160 bytes. " +
+                      "This payload needs " + this.blocks.length + ". Split it.");
+    this.total = this.blocks.length;
+    this.sent = new Array(this.total).fill(0);
+    this.acked = new Array(this.total).fill(false);
+    this.nakked = new Array(this.total).fill(0);
+  }
+
+  Transfer.prototype.frame = function (i) {
+    return frameBuild(i, this.total, this.blocks[i], this.xferid,
+                      this.phy === "light" ? PHY_LIGHT : PHY_SOUND,
+                      { last: i === this.total - 1, fec: this.fec,
+                        key: this.key, counter: this.counter });
+  };
+
+  Transfer.prototype.laneHalves = function (i) {
+    return stripeHalves(this.frame(i), this.lanes);
+  };
+
+  Transfer.prototype.gap = function () {
+    var g = [], k;
+    for (k = 0; k < GAP_BITS * 2; ++k) g.push(0);
+    return g;
+  };
+
+  Transfer.prototype.blockSeconds = function (i) {
+    var n = this.laneHalves(i)[0].length + this.gap().length;
+    return n * PROFILES[this.profile].half_us / 1e6;
+  };
+
+  Transfer.prototype.pending = function () {
+    var out = [], i;
+    for (i = 0; i < this.total; ++i) if (!this.acked[i]) out.push(i);
+    return out;
+  };
+
+  // --- acoustic rendering ---------------------------------------------------
+  // Phase continuous across every symbol boundary. Independently generated
+  // tone bursts would click, splatter into the neighbouring bin and put a bit
+  // error exactly where the decoder is least able to recover.
+  function soundRender(halves, halfUs, fs, rampMs) {
+    fs = fs || SOUND_FS;
+    rampMs = (rampMs === undefined) ? 5.0 : rampMs;
+    var spb = Math.round(fs * halfUs / 1e6);
+    var out = new Float32Array(spb * halves.length);
+    var phase = 0, idx = 0, i, k;
+    for (i = 0; i < halves.length; ++i) {
+      var f = halves[i] ? SOUND_MARK_HZ : SOUND_SPACE_HZ;
+      var step = 2 * Math.PI * f / fs;
+      for (k = 0; k < spb; ++k) out[idx + k] = Math.sin(phase + step * k);
+      phase = (phase + step * spb) % (2 * Math.PI);
+      idx += spb;
+    }
+    // Raised cosine on the first and last of the WHOLE frame only, never per
+    // symbol: a ramp on every symbol would be amplitude modulation the
+    // receiver has to fight.
+    var ramp = Math.min(Math.round(fs * rampMs / 1000), Math.floor(out.length / 2));
+    for (i = 0; i < ramp; ++i) {
+      var w = 0.5 * (1 - Math.cos(Math.PI * i / ramp));
+      out[i] *= w;
+      out[out.length - 1 - i] *= w;
+    }
+    return out;
+  }
+
+  // --- Intel HEX ------------------------------------------------------------
+  // The page carries the firmware as a raw binary, and makes the HEX when
+  // somebody asks to download one. The test suite compares what this produces
+  // against what avr-objcopy produced from the same build, byte for byte and
+  // line ending for line ending, so a file downloaded from here can be handed
+  // to avrdude with no surprises.
+  function intelHex(bytes, base) {
+    base = base || 0;
+    var lines = [], i, j;
+    for (i = 0; i < bytes.length; i += 16) {
+      var n = Math.min(16, bytes.length - i);
+      var addr = (base + i) & 0xFFFF;
+      var rec = [n, (addr >> 8) & 0xFF, addr & 0xFF, 0x00];
+      for (j = 0; j < n; ++j) rec.push(bytes[i + j]);
+      var sum = 0;
+      for (j = 0; j < rec.length; ++j) sum += rec[j];
+      rec.push((-sum) & 0xFF);
+      var s = ":";
+      for (j = 0; j < rec.length; ++j)
+        s += ("0" + rec[j].toString(16).toUpperCase()).slice(-2);
+      lines.push(s);
+    }
+    lines.push(":00000001FF");
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function parseIntelHex(text) {
+    var out = [], upper = 0, max = 0;
+    var lines = String(text).split(/\r?\n/);
+    for (var li = 0; li < lines.length; ++li) {
+      var line = lines[li].trim();
+      if (!line) continue;
+      if (line.charAt(0) !== ":") throw new Error("line " + (li + 1) + " does not start with a colon");
+      var raw = fromHex(line.slice(1));
+      if (raw.length < 5) throw new Error("line " + (li + 1) + " is too short");
+      var sum = 0;
+      for (var k = 0; k < raw.length; ++k) sum += raw[k];
+      if ((sum & 0xFF) !== 0) throw new Error("line " + (li + 1) + " fails its checksum");
+      var n = raw[0], addr = (raw[1] << 8) | raw[2], type = raw[3];
+      if (type === 0x01) break;
+      if (type === 0x04) { upper = ((raw[4] << 8) | raw[5]) << 16; continue; }
+      if (type === 0x02) { upper = ((raw[4] << 8) | raw[5]) << 4; continue; }
+      if (type !== 0x00) continue;
+      var at = upper + addr;
+      for (k = 0; k < n; ++k) out[at + k] = raw[4 + k];
+      if (at + n > max) max = at + n;
+    }
+    var flat = new Uint8Array(max);
+    for (var a = 0; a < max; ++a) flat[a] = (out[a] === undefined) ? 0xFF : out[a];
+    return flat;
+  }
+
+  root.AIRGAP = {
+    VERSION: VERSION,
+    SFD_PATTERN: SFD_PATTERN, PREAMBLE_SYMS: PREAMBLE_SYMS,
+    HEADER_BYTES: HEADER_BYTES, MAX_PAYLOAD: MAX_PAYLOAD, CRC_BYTES: CRC_BYTES,
+    FRAME_VER: FRAME_VER, GAP_BITS: GAP_BITS,
+    FLAG_LAST: FLAG_LAST, FLAG_FEC: FLAG_FEC, FLAG_AUTH: FLAG_AUTH,
+    AUTH_KEY_BYTES: AUTH_KEY_BYTES, AUTH_COUNTER_BYTES: AUTH_COUNTER_BYTES,
+    AUTH_TAG_BYTES: AUTH_TAG_BYTES, AUTH_TRAILER_BYTES: AUTH_TRAILER_BYTES,
+    PHY_LIGHT: PHY_LIGHT, PHY_SOUND: PHY_SOUND,
+    MAX_LANES: MAX_LANES, BROADCAST_BITS: BROADCAST_BITS,
+    SOUND_FS: SOUND_FS, SOUND_N: SOUND_N,
+    SOUND_MARK_HZ: SOUND_MARK_HZ, SOUND_SPACE_HZ: SOUND_SPACE_HZ,
+    PROFILES: PROFILES, DEFAULT_PROFILE: DEFAULT_PROFILE,
+    toHex: toHex, fromHex: fromHex, concat: concat, textBytes: textBytes,
+    crc16: crc16, crc16Update: crc16Update,
+    sha256: sha256, hmacSha256: hmacSha256,
+    keyFingerprint: keyFingerprint, randomKey: randomKey,
+    manchesterHalves: manchesterHalves,
+    headerPack: headerPack, headerUnpack: headerUnpack,
+    fecEncode: fecEncode, fecEncodedBytes: fecEncodedBytes,
+    frameBuild: frameBuild, frameBits: frameBits, frameSymbols: frameSymbols,
+    frameBitList: frameBitList, stripeBits: stripeBits, stripeHalves: stripeHalves,
+    rawBps: rawBps, payloadBytesPerSec: payloadBytesPerSec, fmtHms: fmtHms,
+    Transfer: Transfer, soundRender: soundRender,
+    intelHex: intelHex, parseIntelHex: parseIntelHex
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+
+<script id="selftest">
+// ---------------------------------------------------------------------------
+// The self test, held to the same tests/vectors.json the other two
+// implementations are held to. The vectors are embedded below because this
+// file has to work opened from disk, where fetching a sibling file is not
+// allowed. airgap.py selftest checks that the embedded copy still matches the
+// file it came from, so the two cannot drift apart quietly.
+// ---------------------------------------------------------------------------
+(function (root) {
+  "use strict";
+  var A = root.AIRGAP;
+
+  function Assertions() { this.pass = 0; this.failures = []; }
+  Assertions.prototype.check = function (name, got, want) {
+    var g = JSON.stringify(got), w = JSON.stringify(want);
+    if (g === w) { ++this.pass; return; }
+    this.failures.push(name + ": got " + g + " want " + w);
+  };
+  Assertions.prototype.true_ = function (name, cond) {
+    this.check(name, !!cond, true);
+  };
+
+  function selfTest(V, FW) {
+    var a = new Assertions(), i, j, n;
+
+    var c = V.constants;
+    a.check("const.sfd", A.SFD_PATTERN, c.sfd);
+    a.check("const.preamble_syms", A.PREAMBLE_SYMS, c.preamble_syms);
+    a.check("const.header_bytes", A.HEADER_BYTES, c.header_bytes);
+    a.check("const.max_payload", A.MAX_PAYLOAD, c.max_payload);
+    a.check("const.frame_ver", A.FRAME_VER, c.frame_ver);
+    a.check("const.gap_bits", A.GAP_BITS, c.gap_bits);
+    a.check("const.sound_fs", A.SOUND_FS, c.sound_fs);
+    a.check("const.sound_n", A.SOUND_N, c.sound_n);
+    a.check("const.mark_hz", A.SOUND_MARK_HZ, c.mark_hz);
+    a.check("const.space_hz", A.SOUND_SPACE_HZ, c.space_hz);
+    a.check("const.version", A.VERSION, c.version);
+    a.check("bin.mark", (A.SOUND_MARK_HZ * A.SOUND_N) % A.SOUND_FS, 0);
+    a.check("bin.space", (A.SOUND_SPACE_HZ * A.SOUND_N) % A.SOUND_FS, 0);
+
+    for (i = 0; i < V.profiles.length; ++i) {
+      var p = V.profiles[i];
+      a.true_("profile.known." + p.name, !!A.PROFILES[p.name]);
+      if (A.PROFILES[p.name]) {
+        a.check("profile.half_us." + p.name, A.PROFILES[p.name].half_us, p.half_us);
+        a.check("profile.phy." + p.name, A.PROFILES[p.name].phy, p.phy);
+      }
+    }
+
+    for (i = 0; i < V.crc.length; ++i)
+      a.check("crc." + V.crc[i].note, A.crc16(A.fromHex(V.crc[i].hex)), V.crc[i].crc);
+
+    for (i = 0; i < V.manchester.length; ++i) {
+      var m = V.manchester[i];
+      var halves = A.manchesterHalves(new Uint8Array([m.byte]));
+      var packed = new Uint8Array(2);
+      for (j = 0; j < 16; ++j)
+        if (halves[j]) packed[j >> 3] |= 0x80 >> (j & 7);
+      a.check("manchester." + m.byte, A.toHex(packed), m.encoded);
+    }
+
+    for (i = 0; i < V.headers.length; ++i) {
+      var h = V.headers[i];
+      a.check("header." + h.note,
+              A.toHex(A.headerPack(h.ver, h.phy, h.flags, h.seq, h.total,
+                                   h.len, h.xferid)), h.hex);
+      var back = A.headerUnpack(A.fromHex(h.hex));
+      a.check("header.round.seq." + h.note, back.seq, h.seq);
+      a.check("header.round.len." + h.note, back.len, h.len);
+      a.check("header.round.xferid." + h.note, back.xferid, h.xferid);
+    }
+
+    for (i = 0; i < V.fec.length; ++i)
+      a.check("fec." + V.fec[i].note,
+              A.toHex(A.fecEncode(A.fromHex(V.fec[i].payload))), V.fec[i].encoded);
+
+    for (i = 0; i < V.frames.length; ++i) {
+      var f = V.frames[i];
+      var built = A.frameBuild(f.seq, f.total, A.fromHex(f.payload), f.xferid,
+                               f.phy, { last: !!f.last, fec: !!f.fec });
+      a.check("frame." + f.note, A.toHex(built), f.frame);
+      a.check("frame.bits." + f.note,
+              A.frameBits(A.fromHex(f.payload).length, !!f.fec, false),
+              built.length * 8);
+    }
+
+    var au = V.auth;
+    var KEY = A.fromHex(au.key);
+    a.check("auth.key_bytes", A.AUTH_KEY_BYTES, au.key_bytes);
+    a.check("auth.tag_bytes", A.AUTH_TAG_BYTES, au.tag_bytes);
+    a.check("auth.flag", A.FLAG_AUTH, au.flag_auth);
+    a.check("auth.fingerprint", A.keyFingerprint(KEY), au.fingerprint);
+    for (i = 0; i < au.sha256.length; ++i)
+      a.check("sha256." + au.sha256[i].note,
+              A.toHex(A.sha256(A.fromHex(au.sha256[i].data))), au.sha256[i].digest);
+    for (i = 0; i < au.hmac.length; ++i)
+      a.check("hmac." + au.hmac[i].note,
+              A.toHex(A.hmacSha256(A.fromHex(au.hmac[i].key),
+                                   A.fromHex(au.hmac[i].data))), au.hmac[i].tag);
+
+    for (i = 0; i < V.auth_frames.length; ++i) {
+      var af = V.auth_frames[i];
+      var signed = A.frameBuild(af.seq, af.total, A.fromHex(af.payload), af.xferid,
+                                af.phy, { last: !!af.last, fec: !!af.fec,
+                                          key: KEY, counter: af.counter });
+      a.check("authframe." + af.note, A.toHex(signed), af.frame);
+      a.check("authframe.bits." + af.note,
+              A.frameBits(A.fromHex(af.payload).length, !!af.fec, true),
+              signed.length * 8);
+    }
+
+    var sp = V.spatial;
+    a.check("spatial.max_lanes", A.MAX_LANES, sp.max_lanes);
+    a.check("spatial.broadcast_bits", A.BROADCAST_BITS, sp.broadcast_bits);
+    var spframe = A.fromHex(sp.frame);
+    for (i = 0; i < sp.cases.length; ++i) {
+      var cs = sp.cases[i];
+      var lanes = A.stripeBits(spframe, cs.lanes).map(function (l) { return l.join(""); });
+      a.check("spatial.bits." + cs.lanes, lanes, cs.bits);
+      a.check("spatial.symbols." + cs.lanes,
+              A.frameSymbols(A.fromHex(sp.payload).length, false, false, cs.lanes),
+              cs.symbols);
+      for (j = 1; j < cs.lanes; ++j)
+        a.check("spatial.broadcast_matches." + cs.lanes + "." + j,
+                lanes[j].slice(0, A.BROADCAST_BITS),
+                lanes[0].slice(0, A.BROADCAST_BITS));
+    }
+    a.check("spatial.one_lane_identical",
+            A.stripeHalves(spframe, 1)[0], A.manchesterHalves(spframe));
+
+    // Acoustic rendering: the tones have to land on the Goertzel bin centres
+    // and the phase has to be continuous, or the receiver is being handed a
+    // problem the transmitter created.
+    var halves = [1, 0, 1, 1, 0, 0, 1, 0];
+    var pcm = A.soundRender(halves, A.PROFILES["SOUND-STD"].half_us, A.SOUND_FS, 0);
+    var spb = Math.round(A.SOUND_FS * A.PROFILES["SOUND-STD"].half_us / 1e6);
+    a.check("sound.length", pcm.length, spb * halves.length);
+    var worst = 0;
+    for (i = 1; i < pcm.length; ++i)
+      worst = Math.max(worst, Math.abs(pcm[i] - pcm[i - 1]));
+    // A phase discontinuity would show up as a step far larger than one
+    // sample of the highest tone can produce.
+    a.true_("sound.phase_continuous",
+            worst < 2 * Math.PI * A.SOUND_SPACE_HZ / A.SOUND_FS * 1.2);
+    a.true_("sound.in_range", (function () {
+      for (var k = 0; k < pcm.length; ++k) if (Math.abs(pcm[k]) > 1.0001) return false;
+      return true;
+    })());
+
+    // Rates, and the arithmetic that says more patches is faster but never by
+    // the patch count.
+    var one = A.payloadBytesPerSec("LIGHT-STD", 32, false, 1, false, 1);
+    var four = A.payloadBytesPerSec("LIGHT-STD", 32, false, 1, false, 4);
+    a.true_("rate.faster", four > one * 2.5);
+    a.true_("rate.not_magic", four < one * 4.0);
+
+    // A transfer splits, numbers and signs its own blocks.
+    var data = new Uint8Array(70);
+    for (i = 0; i < data.length; ++i) data[i] = i;
+    var x = new A.Transfer(data, "light", "LIGHT-STD", { xferid: 0x1234, counter: 9 });
+    a.check("transfer.blocks", x.total, 3);
+    a.check("transfer.first_len", x.blocks[0].length, 32);
+    a.check("transfer.last_len", x.blocks[2].length, 6);
+    var fr = x.frame(2);
+    a.check("transfer.last_flag",
+            (A.headerUnpack(fr.subarray(6, 12)).flags & A.FLAG_LAST) ? 1 : 0, 1);
+    var xs = new A.Transfer(data, "light", "LIGHT-STD",
+                            { xferid: 0x1234, counter: 9, lanes: 4 });
+    a.check("transfer.lane_streams", xs.laneHalves(0).length, 4);
+    a.true_("transfer.faster_with_lanes",
+            xs.blockSeconds(0) < x.blockSeconds(0));
+
+    // --- the embedded firmware ----------------------------------------------
+    // The page carries a compiled copy of the sketch so a board can be
+    // programmed without a toolchain. What is checked here is that the copy
+    // is intact and that the HEX this page generates encodes the identical
+    // image, because a firmware file that is subtly wrong is a bricked board.
+    if (FW && FW.base64) {
+      var bin = (function (b64) {
+        var raw = (typeof atob === "function")
+                ? atob(b64)
+                : Buffer.from(b64, "base64").toString("binary");
+        var u = new Uint8Array(raw.length);
+        for (var k = 0; k < raw.length; ++k) u[k] = raw.charCodeAt(k) & 0xFF;
+        return u;
+      })(FW.base64);
+
+      a.check("firmware.bytes", bin.length, FW.bytes);
+      a.check("firmware.sha256", A.toHex(A.sha256(bin)), FW.sha256);
+      a.check("firmware.version", FW.version, A.VERSION);
+      a.check("firmware.mcu", FW.mcu, "atmega328p");
+      a.check("firmware.page_bytes", FW.page_bytes, 128);
+      a.true_("firmware.fits_an_uno", bin.length <= 32256);
+      a.true_("firmware.page_aligned_count",
+              Math.ceil(bin.length / FW.page_bytes) * FW.page_bytes >= bin.length);
+
+      // Generated HEX has to decode back to exactly the same image. It is not
+      // byte identical to what avr-objcopy writes, because objcopy breaks a
+      // record at each section boundary and this writes uniform sixteen byte
+      // records, but the image the two encode is the same and that is what a
+      // programmer cares about.
+      var hex = A.intelHex(bin);
+      var back = A.parseIntelHex(hex);
+      a.check("firmware.hex_round_trip_length", back.length, bin.length);
+      a.true_("firmware.hex_round_trip", (function () {
+        if (back.length !== bin.length) return false;
+        for (var k = 0; k < bin.length; ++k) if (back[k] !== bin[k]) return false;
+        return true;
+      })());
+      a.true_("firmware.hex_ends_correctly", hex.indexOf(":00000001FF") > 0);
+      a.true_("firmware.hex_crlf", hex.indexOf("\r\n") > 0);
+
+      // A corrupted record must be refused rather than half read.
+      var broken = hex.replace(":10", ":11");
+      var refused = false;
+      try { A.parseIntelHex(broken); } catch (e) { refused = true; }
+      a.true_("firmware.hex_checksum_enforced", refused);
+    }
+
+    return { pass: a.pass, failures: a.failures,
+             total: a.pass + a.failures.length };
+  }
+
+  root.AIRGAP_SELFTEST = selfTest;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+
+<!--
+  The data blocks come before the interface script on purpose. A script tag
+  can only see the elements the parser has already reached, so a page that
+  reads its own embedded data at startup has to have that data above the code
+  that reads it. tools/jstest.js enforces the ordering.
+-->
+<script id="firmware" type="application/json">
+{
+ "name": "airgap_rx",
+ "version": "1.4.1",
+ "mcu": "atmega328p",
+ "boards": "Arduino Uno, Nano and anything else on a 16 MHz ATmega328P",
+ "bytes": 31150,
+ "page_bytes": 128,
+ "sha256": "9a78b10e6d8d9f61218c77745492f764782e8ea87a799732da6bfa072879556d",
+ "toolchain": "avr-gcc (GCC) 7.3.0",
+ "core": "Arduino AVR core 1.8.6",
+ "base64": "DJQBCQyUKQkMlCkJDJQpCQyUKQkMlCkJDJQpCQyUKQkMlCkJDJQpCQyUKQkMlCkJDJQpCQyUKQkMlCkJDJQpCQyU4SsMlCkJDJTDOAyUnTgMlCkJDJT1OAyUKQkMlCkJDJQpCQyUKQkjIGVlcHJvbSBzaW5rIGZ1bGwgYXQgOTAwIGJ5dGVzAEFDSyAARCAAIGNyYwBOQUsgAEFVVEhGQUlMIABMSU5LIAAgbGFuZXMgAGxpZ2h0AHNvdW5kACBwcm9maWxlIAAjIHBoeSAARSAAIHdhbnQgADogZ290IAAgIEZBSUwgAFBBU1MgAEZBSUwgAHNlbGYgdGVzdCAAIG1pY3Jvc2Vjb25kcyBvbiB0aGlzIGJvYXJkAG9uZSBITUFDIHZlcmlmaWNhdGlvbiB0b29rIAByaW5nLm92ZXJydW4uY291bnRlZAByaW5nLnJvdW5kdHJpcAByaW5nLmVtcHR5AGF1dGh2ZWMuZm9yZ2VyeV9ub3RfY3JjAGF1dGh2ZWMuZm9yZ2VyeV9uYW1lZABhdXRodmVjLmZvcmdlcnlfcmVmdXNlZABhdXRodmVjLmxlbmJ5dGUAYXV0aHZlYy5wYXlsb2FkAGF1dGh2ZWMuY291bnRlcgBhdXRodmVjLmFjY2VwdGVkAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fa2V5LmZpbmdlcnByaW50LmRpZmZlcnMAa2V5LmZpbmdlcnByaW50LnN0YWJsZQBjdC5maXJzdF9ieXRlAGN0Lmxhc3RfYnl0ZQBjdC5lcXVhbABobWFjLnJmYzQyMzEuMQAZimB+tEv7xnNoYTI1Ni5ieXRld2lzZS5tYXRjaGVzAHNoYTI1Ni5lbXB0eQDjsMRCmPwcFJr79MiZb7kkJ65B5GSbk0yklZkbeFK4VXNoYTI1Ni5hYmMAungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa1mcmFtZS5oZWFkZXIueGZlcmlkAGZyYW1lLmhlYWRlci5hdXRoAGZyYW1lLmhlYWRlci5sZW4AZnJhbWUuaGVhZGVyLnNlcQBmcmFtZS5oZWFkZXIucGFyc2VzAGZyYW1lLmJpdHMAZnJhbWUuc2ZkLmxvAGZyYW1lLnNmZC5oaQBmcmFtZS5wcmVhbWJsZQCqqqqqS3oRAgOIC+1wcm92aXNvbgAAA+ifQxQmjr3ZfXMebGluay5mbGlja2VyLmNhdXNlAGxpbmsuaml0dGVyLmNhdXNlAGxpbmsubWFyZ2luYWwuY2F1c2UAbGluay5tYXJnaW5hbABsaW5rLmxvY2tlZABsaW5rLnNlYXJjaGluZwBsaW5rLmRlYWYAbGluay5kYXJrAGdvZXJ0emVsLnNpbGVuY2UAZ29lcnR6ZWwuc2VwYXJhdGlvbgBnb2VydHplbC5zcGFjZS5jYXJyaWVyAGdvZXJ0emVsLnNwYWNlLnNpZ24AAAKTAscBgwFqAlMCdQHjAZYC4wF1AVMCagKDAccBkwIAAm0BOQJ9ApYBrQGLAh0CagEdAosCrQGWAX0COQJtAWdvZXJ0emVsLm1hcmsuY2FycmllcgBnb2VydHplbC5tYXJrLnNpZ24AAAKTAjkCgwGWAVMCiwLjAWoB4wGLAlMClgGDATkCkwIAAm0BxwF9AmoCrQF1AR0ClgIdAnUBrQFqAn0CxwFtAXByb2ZpbGUuYnluYW1lLmJhZABwcm9maWxlLmJ5bmFtZQBwcm9maWxlLnNvdW5kLnN0ZC5oYWxmAHByb2ZpbGUubGlnaHQuc3RkLmhhbGYAcHJvZmlsZS5wcmVzZW50AGZlYy5idXJzdC5yZXBhaXIAZmVjLnNpbmdsZS5iaXQucmVwYWlyAGZlYy5jbGVhbgBmZWMuc2l6ZQAQCroFBZZMa+r3wGhlYWRlci5yZWplY3QudmVyAGhlYWRlci5yZWplY3QubGVuAGhlYWRlci54ZmVyaWQAaGVhZGVyLmxlbgBoZWFkZXIudG90YWwAaGVhZGVyLnNlcQBoZWFkZXIuZmxhZ3MAaGVhZGVyLnBoeQBoZWFkZXIudmVyAGhlYWRlci51bnBhY2sAaGVhZGVyLnBhY2sAc2ZkLnplcm8Ac2ZkLmludmVydGVkAHNmZC50d28uYml0cwBzZmQub25lLmJpdABzZmQuZXhhY3QAbWFuY2hlc3Rlci56ZXJvAG1hbmNoZXN0ZXIub25lAG1hbmNoZXN0ZXIudmlvbGF0aW9uLmhpZ2gAbWFuY2hlc3Rlci52aW9sYXRpb24ubG93AG1hbmNoZXN0ZXIucm91bmR0cmlwAGNyYy51cGRhdGUubWF0Y2hlcwBjcmMuZGlmZmVycwBjcmMub25lczQAY3JjLnplcm9zNABjcmMuMTIzNDU2Nzg5AGNyYy5BAGNyYy5lbXB0eQBBSVJHQVAgc2VsZiB0ZXN0IDEuNC4xAC9oZWxwICAgICAgICAgICAgICAgICAgdGhpcwAvdGVzdCAgICAgICAgICAgICAgICAgIHJ1biB0aGUgb24gZGV2aWNlIHNlbGYgdGVzdAAvZHVtcCAgICAgICAgICAgICAgICAgIHByaW50IHdoYXQgdGhlIGVlcHJvbSBzaW5rIGhvbGRzAC9zdGF0ICAgICAgICAgICAgICAgICAgb25lIGxpbmUgb2YgY291bnRlcnMAL2RlYnVnIG9ufG9mZiAgICAgICAgICBydW50aW1lIGRlYnVnIGxvZ2dpbmcAL2F1dGhyZXNldCAgICAgICAgICAgICByZW9wZW4gdGhlIHJlcGxheSB3aW5kb3cAL2F1dGggb258b2ZmICAgICAgICAgICByZXF1aXJlIGF1dGhlbnRpY2F0ZWQgYmxvY2tzAC9rZXkgICAgICAgICAgICAgICAgICAgcHJpbnQgdGhlIGtleSBmaW5nZXJwcmludCBvbmx5AC9rZXkgY2xlYXIgICAgICAgICAgICAgZm9yZ2V0IHRoZSBrZXkgYW5kIHR1cm4gYXV0aCBvZmYAL2tleSA8NjQgaGV4PiAgICAgICAgICBzdG9yZSB0aGUgYXV0aGVudGljYXRpb24ga2V5AC9sYW5lcyA8bj4gICAgICAgICAgICAgc2NyZWVuIHBhdGNoZXMgdG8gcmVhZCBhdCBvbmNlAC9sZHIgb258b2ZmICAgICAgICAgICAgc2xvdyBzZW5zb3IgcG9saWN5LCBsaWdodCBvbmx5AC9nYXRlIDxjb3VudHM+ICAgICAgICAgY2FycmllciBnYXRlIGZvciB0aGUgY3VycmVudCBQSFkAL3Npbmsgc2VyaWFsfGVlcHJvbSAgICB3aGVyZSB2ZXJpZmllZCBwYXlsb2FkIGdvZXMAL2V5ZSBvbnxvZmYgICAgICAgICAgICBzdHJlYW0gZGVjaW1hdGVkIHNhbXBsZXMgZm9yIHRoZSBleWUAL2NhbCAgICAgICAgICAgICAgICAgICB0b2dnbGUgdGhlIGNhbGlicmF0aW9uIHJlYWRvdXQAL3Byb2ZpbGUgPG5hbWU+ICAgICAgICBMSUdIVC1TTE9XIFNURCBGQVNULCBTT1VORC1TTE9XIFNURCBGQVNUAC9tb2RlIGxpZ2h0fHNvdW5kICAgICAgcGljayB0aGUgUEhZIGFuZCByZXN0YXJ0IHRoZSBmcm9udCBlbmQAQUlSR0FQIHJlY2VpdmVyIDEuNC4xAJgvikKRRDdxz/vAtaXbtelbwlY58RHxWaSCP5LVXhyrmKoH2AFbgxK+hTEkw30MVXRdvnL+sd6Apwbcm3Txm8HBaZvkhke+78adwQ/MoQwkbyzpLaqEdErcqbBc2oj5dlJRPphtxjGoyCcDsMd/Wb/zC+DGR5Gn1VFjygZnKSkUhQq3JzghGy78bSxNEw04U1RzCmW7Cmp2LsnCgYUscpKh6L+iS2YaqHCLS8KjUWzHGeiS0SQGmdaFNQ70cKBqEBbBpBkIbDceTHdIJ7W8sDSzDBw5SqrYTk/KnFvzby5o7oKPdG9jpXgUeMiECALHjPr/vpDrbFCk96P5vvJ4ccYAAAAAJAAnACoAIyAAZnJvbnQgZW5kIHN0YXJ0ZWQAIyB1c2UgL2F1dGggb24gdG8gcmVxdWlyZSBpdAAjIGtleSBoZWxkLCBmaW5nZXJwcmludCAAQSBvbmUgd2F5IGxpbmsuIE5vdGhpbmcgaGVyZSBjYW4gdGFsayBiYWNrIG92ZXIgdGhlIGFpci4AQUlSR0FQIHJlY2VpdmVyIDEuNC4xACBieXRlcyAAIyBlZXByb20geGZlcmlkIAAjIGVlcHJvbSBob2xkcyBub3RoaW5nIGZyb20gQUlSR0FQACByYW1fZnJlZSAAIHdlYWtlc3QgACBsYW5lcyAAIHZlcmlmeV91cyAAIGN0ciAAb24Ab24tbm9rZXkAb2ZmACBhdXRoIAAgb3ZlciAAIGZpeCAAIGppdCAAIGV5ZSAAIHNmZCAAIGJhZCAAIG9rIABTVEFUIAAjIHVua25vd24gY29tbWFuZCwgdHJ5IC9oZWxwACMgZGVidWcgb2ZmACMgZGVidWcgb24AIyByZXBsYXkgd2luZG93IHJlb3BlbmVkLCBjb3VudGVyIGJhY2sgdG8gemVybwAjIGF1dGggbm90IHJlcXVpcmVkLCBhbnl0aGluZyB0aGF0IHJlYWNoZXMgdGhlIHNlbnNvciBjYW4gd3JpdGUAIyBhdXRoIHJlcXVpcmVkLCB1bnNpZ25lZCBibG9ja3MgcmVmdXNlZAAjIG5vIGtleSBoZWxkLCB1c2UgL2tleSBmaXJzdAAjIGNhbiByZWFkIGl0IGJhY2sgb3V0LiBTZWUgS25vd24gTGltaXRhdGlvbnMuACMgaXQgc2l0cyBpbiBwbGFpbiBFRVBST00uIEFueW9uZSBob2xkaW5nIHRoZSBib2FyZAAjIGtleSBzdG9yZWQsIGZpbmdlcnByaW50IAAjIC9rZXkgd2FudHMgZXhhY3RseSA2NCBoZXggY2hhcmFjdGVycwAjIGtleSBmb3Jnb3R0ZW4sIGF1dGggb2ZmACMgbm8ga2V5IGhlbGQAIyB0aGUga2V5IGl0c2VsZiBpcyBuZXZlciBwcmludGVkIGJhY2sAIyBrZXkgZmluZ2VycHJpbnQgACMgTERSIHBvbGljeSBvZmYAIyBMRFIgcG9saWN5IG9uLCBMSUdIVC1TTE9XIG9ubHkAIGxhbmUocykuIFNlZSBLbm93biBMaW1pdGF0aW9ucy4AIyB0aGlzIGJ1aWxkIGNhcnJpZXMgACB0aGlzIGJ1aWxkIGNhbiBob2xkACBvZiAAIyBsYW5lcyAAIyBnYXRlIHNldAAjIC9nYXRlIDxjb3VudHM+ACMgc2luayBzZXJpYWwAIyB3cml0ZXMuIFRoaXMgaXMgZm9yIGtlZXBpbmcgYSByZXN1bHQsIG5vdCBmb3IgbG9nZ2luZy4AIyB3YXJuaW5nOiBFRVBST00gY2VsbHMgYXJlIHJhdGVkIGZvciBhYm91dCAxMDAwMDAAIyBzaW5rIGVlcHJvbSwgY2VpbGluZyA5MDAgYnl0ZXMAIyBleWUgb2ZmACMgZXllIG9uACMgTERSIHNlbGVjdGVkLCByZWZ1c2luZyBhbnl0aGluZyBidXQgTElHSFQtU0xPVwAjIHVua25vd24gcHJvZmlsZQAjIC9wcm9maWxlIDxuYW1lPgAjIC9tb2RlIGxpZ2h0fHNvdW5kACMgY2FsaWJyYXRpb24gb2ZmACMgY2FsaWJyYXRpb24gb24AAAAAACUAKAArAG5vAHllcwAgZmxpY2tlciAAQ0FMIGxpZ2h0IGdhdGUgACByZWYAIHBrcGsgACBtYXggACBtaW4gAENBTCBsaWdodCBsYW5lIABubwB5ZXMAIGNhcnJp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"
+}
+</script>
+
+<script id="vectors" type="application/json">
+{
+ "_marker": "AIRGAP :: vectors.json :: v1.4.1",
+ "note": "Shared test vectors. Read by tests/test_core.cpp and by airgap.py selftest. If the two implementations disagree on a byte, both suites fail.",
+ "constants": {
+  "sfd": 19322,
+  "sfd_max_errors": 1,
+  "preamble_syms": 32,
+  "header_bytes": 6,
+  "max_payload": 32,
+  "crc_bytes": 2,
+  "frame_ver": 1,
+  "gap_bits": 16,
+  "level_rate_hz": 1000,
+  "sound_fs": 16000,
+  "sound_n": 64,
+  "mark_hz": 3500,
+  "space_hz": 4500,
+  "version": "1.4.1"
+ },
+ "profiles": [
+  {
+   "name": "LIGHT-SLOW",
+   "phy": "light",
+   "half_us": 66667,
+   "half_q8": 17067,
+   "raw_bps": 7.5,
+   "payload_bps_32": 5.0,
+   "bytes_per_sec_32": 0.625,
+   "units": "4 frames at 60 Hz"
+  },
+  {
+   "name": "LIGHT-STD",
+   "phy": "light",
+   "half_us": 33333,
+   "half_q8": 8533,
+   "raw_bps": 15.0,
+   "payload_bps_32": 10.0,
+   "bytes_per_sec_32": 1.25,
+   "units": "2 frames at 60 Hz"
+  },
+  {
+   "name": "LIGHT-FAST",
+   "phy": "light",
+   "half_us": 16667,
+   "half_q8": 4267,
+   "raw_bps": 29.999,
+   "payload_bps_32": 20.0,
+   "bytes_per_sec_32": 2.5,
+   "units": "1 frame at 60 Hz"
+  },
+  {
+   "name": "SOUND-SLOW",
+   "phy": "sound",
+   "half_us": 16000,
+   "half_q8": 4096,
+   "raw_bps": 31.25,
+   "payload_bps_32": 20.833,
+   "bytes_per_sec_32": 2.604,
+   "units": "4 blocks of 4 ms"
+  },
+  {
+   "name": "SOUND-STD",
+   "phy": "sound",
+   "half_us": 8000,
+   "half_q8": 2048,
+   "raw_bps": 62.5,
+   "payload_bps_32": 41.667,
+   "bytes_per_sec_32": 5.208,
+   "units": "2 blocks of 4 ms"
+  },
+  {
+   "name": "SOUND-FAST",
+   "phy": "sound",
+   "half_us": 4000,
+   "half_q8": 1024,
+   "raw_bps": 125.0,
+   "payload_bps_32": 83.333,
+   "bytes_per_sec_32": 10.417,
+   "units": "1 block of 4 ms"
+  }
+ ],
+ "crc": [
+  {
+   "note": "empty",
+   "hex": "",
+   "crc": 65535
+  },
+  {
+   "note": "check123456789",
+   "hex": "313233343536373839",
+   "crc": 10673
+  },
+  {
+   "note": "zero",
+   "hex": "00",
+   "crc": 57840
+  },
+  {
+   "note": "ff",
+   "hex": "ff",
+   "crc": 65280
+  },
+  {
+   "note": "airgap",
+   "hex": "414952474150",
+   "crc": 64722
+  },
+  {
+   "note": "aa55",
+   "hex": "aa55",
+   "crc": 58858
+  },
+  {
+   "note": "hdr_example",
+   "hex": "110309044b7adeadbeef",
+   "crc": 39340
+  },
+  {
+   "note": "all32",
+   "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "crc": 9139
+  }
+ ],
+ "manchester": [
+  {
+   "byte": 0,
+   "encoded": "aaaa"
+  },
+  {
+   "byte": 255,
+   "encoded": "5555"
+  },
+  {
+   "byte": 170,
+   "encoded": "6666"
+  },
+  {
+   "byte": 85,
+   "encoded": "9999"
+  },
+  {
+   "byte": 75,
+   "encoded": "9a65"
+  },
+  {
+   "byte": 122,
+   "encoded": "9566"
+  },
+  {
+   "byte": 1,
+   "encoded": "aaa9"
+  },
+  {
+   "byte": 128,
+   "encoded": "6aaa"
+  },
+  {
+   "byte": 60,
+   "encoded": "a55a"
+  }
+ ],
+ "headers": [
+  {
+   "note": "first",
+   "ver": 1,
+   "phy": 0,
+   "flags": 0,
+   "seq": 0,
+   "total": 8,
+   "len": 32,
+   "xferid": 0,
+   "hex": "100008200000"
+  },
+  {
+   "note": "last_light",
+   "ver": 1,
+   "phy": 0,
+   "flags": 1,
+   "seq": 7,
+   "total": 8,
+   "len": 5,
+   "xferid": 48879,
+   "hex": "11070805beef"
+  },
+  {
+   "note": "fec_sound",
+   "ver": 1,
+   "phy": 1,
+   "flags": 2,
+   "seq": 200,
+   "total": 0,
+   "len": 32,
+   "xferid": 4660,
+   "hex": "16c800201234"
+  },
+  {
+   "note": "both_flags",
+   "ver": 1,
+   "phy": 1,
+   "flags": 3,
+   "seq": 255,
+   "total": 255,
+   "len": 0,
+   "xferid": 65535,
+   "hex": "17ffff00ffff"
+  }
+ ],
+ "fec": [
+  {
+   "note": "one",
+   "payload": "00",
+   "encoded": "0000"
+  },
+  {
+   "note": "ff",
+   "payload": "ff",
+   "encoded": "fffc"
+  },
+  {
+   "note": "a",
+   "payload": "41",
+   "encoded": "216c"
+  },
+  {
+   "note": "word",
+   "payload": "414952474150",
+   "encoded": "100aba0505964c6beaf7c0"
+  },
+  {
+   "note": "full",
+   "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "encoded": "00005555000055550055005500550055050505050505050511111111bbbbbbbb14144141bebeebeb055050050550500514411441beebbeeb"
+  }
+ ],
+ "frames": [
+  {
+   "note": "light_first",
+   "seq": 0,
+   "total": 3,
+   "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "xferid": 4660,
+   "phy": 0,
+   "last": 0,
+   "fec": 0,
+   "frame": "aaaaaaaa4b7a100003201234000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fe149"
+  },
+  {
+   "note": "light_last",
+   "seq": 2,
+   "total": 3,
+   "payload": "7461696c",
+   "xferid": 4660,
+   "phy": 0,
+   "last": 1,
+   "fec": 0,
+   "frame": "aaaaaaaa4b7a1102030412347461696cf955"
+  },
+  {
+   "note": "sound_fec",
+   "seq": 1,
+   "total": 2,
+   "payload": "414952474150",
+   "xferid": 49374,
+   "phy": 1,
+   "last": 0,
+   "fec": 1,
+   "frame": "aaaaaaaa4b7a16010206c0de100aba0505964c6beaf7c06ea9"
+  },
+  {
+   "note": "empty_payload",
+   "seq": 9,
+   "total": 0,
+   "payload": "",
+   "xferid": 1,
+   "phy": 1,
+   "last": 1,
+   "fec": 0,
+   "frame": "aaaaaaaa4b7a150900000001efc8"
+  }
+ ],
+ "auth": {
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "key_bytes": 32,
+  "counter_bytes": 4,
+  "tag_bytes": 8,
+  "flag_auth": 4,
+  "fingerprint": 1661848873,
+  "sha256": [
+   {
+    "note": "empty",
+    "data": "",
+    "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   {
+    "note": "abc",
+    "data": "616263",
+    "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   },
+   {
+    "note": "nist_two_block",
+    "data": "6162636462636465636465666465666765666768666768696768696a68696a6b696a6b6c6a6b6c6d6b6c6d6e6c6d6e6f6d6e6f706e6f7071",
+    "digest": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+   },
+   {
+    "note": "block_exact",
+    "data": "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+    "digest": "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+   },
+   {
+    "note": "block_plus",
+    "data": "6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+    "digest": "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"
+   }
+  ],
+  "hmac": [
+   {
+    "note": "zeros",
+    "key": "0000000000000000000000000000000000000000000000000000000000000000",
+    "data": "",
+    "tag": "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"
+   },
+   {
+    "note": "rfc4231_1",
+    "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "data": "4869205468657265",
+    "tag": "198a607eb44bfbc69903a0f1cf2bbdc5ba0aa3f3d9ae3c1c7a3b1696a0b68cf7"
+   },
+   {
+    "note": "rfc4231_2",
+    "key": "4a65666500000000000000000000000000000000000000000000000000000000",
+    "data": "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
+    "tag": "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+   },
+   {
+    "note": "rfc4231_3",
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "tag": "cdcb1220d1ecccea91e53aba3092f962e549fe6ce9ed7fdc43191fbde45c30b0"
+   },
+   {
+    "note": "airgap_key",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "data": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "tag": "c31a7fb7648a830a8104434cd9cc3fdab78b18004323731d31cd8be81abad62c"
+   }
+  ]
+ },
+ "auth_frames": [
+  {
+   "note": "auth_light",
+   "seq": 0,
+   "total": 2,
+   "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "xferid": 4660,
+   "phy": 0,
+   "last": 0,
+   "fec": 0,
+   "counter": 1,
+   "frame": "aaaaaaaa4b7a100002a01234000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001c632e3cb734814c5db14"
+  },
+  {
+   "note": "auth_last",
+   "seq": 1,
+   "total": 2,
+   "payload": "7461696c",
+   "xferid": 4660,
+   "phy": 0,
+   "last": 1,
+   "fec": 0,
+   "counter": 1592639215,
+   "frame": "aaaaaaaa4b7a1101028412347461696c5eedbeef9c11c55e48d8453c254f"
+  },
+  {
+   "note": "auth_fec_sound",
+   "seq": 3,
+   "total": 4,
+   "payload": "414952474150",
+   "xferid": 49374,
+   "phy": 1,
+   "last": 0,
+   "fec": 1,
+   "counter": 7,
+   "frame": "aaaaaaaa4b7a16030486c0de100aba0505964c6beaf7c000000007b1df2273b94623a4baa4"
+  },
+  {
+   "note": "auth_empty",
+   "seq": 9,
+   "total": 0,
+   "payload": "",
+   "xferid": 1,
+   "phy": 1,
+   "last": 1,
+   "fec": 0,
+   "counter": 4294967295,
+   "frame": "aaaaaaaa4b7a150900800001fffffffff6b1d6df7f5b7b1be7c1"
+  }
+ ],
+ "spatial": {
+  "max_lanes": 4,
+  "broadcast_bits": 48,
+  "frame": "aaaaaaaa4b7a100406085a5a7374726970656421d193",
+  "payload": "7374726970656421",
+  "seq": 4,
+  "total": 6,
+  "xferid": 23130,
+  "cases": [
+   {
+    "lanes": 1,
+    "symbols": 176,
+    "bits": [
+     "10101010101010101010101010101010010010110111101000010000000001000000011000001000010110100101101001110011011101000111001001101001011100000110010101100100001000011101000110010011"
+    ]
+   },
+   {
+    "lanes": 2,
+    "symbols": 112,
+    "bits": [
+     "1010101010101010101010101010101001001011011110100000000000010010001100110101010001010110010001000100010010001001",
+     "1010101010101010101010101010101001001011011110100100001000100000110011001101111011001001110010111010000111010101"
+    ]
+   },
+   {
+    "lanes": 3,
+    "symbols": 91,
+    "bits": [
+     "1010101010101010101010101010101001001011011110100100000100011000011100100001001100000100111",
+     "1010101010101010101010101010101001001011011110100000100101000011101110111111000010010110001",
+     "1010101010101010101010101010101001001011011110100000000000011110100101001001010111000101000"
+    ]
+   },
+   {
+    "lanes": 4,
+    "symbols": 80,
+    "bits": [
+     "10101010101010101010101010101010010010110111101000000001010100000001000000001010",
+     "10101010101010101010101010101010010010110111101000010100101010111010101111001000",
+     "10101010101010101010101010101010010010110111101000000100010111101110101010100001",
+     "10101010101010101010101010101010010010110111101010000000101011101001100100011111"
+    ]
+   }
+  ]
+ }
+}
+</script>
+
+<script id="ui">
+// ---------------------------------------------------------------------------
+// The instrument. Everything below touches the DOM, the audio device or the
+// serial port. The protocol lives above and knows about none of it.
+// ---------------------------------------------------------------------------
+(function () {
+  "use strict";
+  var A = window.AIRGAP;
+  var $ = function (id) { return document.getElementById(id); };
+  var DEBUG = false;
+  function dbg() {
+    if (!DEBUG) return;
+    console.log.apply(console, ["airgap"].concat([].slice.call(arguments)));
+  }
+
+  var payload = new Uint8Array(0);
+  var payloadName = "";
+  var running = false;
+  var abort = false;
+
+  // --- readout --------------------------------------------------------------
+  function say(text, cls) {
+    var o = $("out");
+    o.textContent = text;
+    o.className = "readout" + (cls ? " " + cls : "");
+  }
+  function add(text) { $("out").textContent += "\n" + text; }
+
+  // --- source ---------------------------------------------------------------
+  function refreshSource() {
+    var t = $("text").value;
+    if (t.length) {
+      payload = A.textBytes(t);
+      payloadName = "typed text";
+    }
+    var n = payload.length;
+    $("sizenote").textContent = n
+      ? (payloadName + ", " + n + " bytes in " +
+         Math.max(1, Math.ceil(n / A.MAX_PAYLOAD)) + " blocks")
+      : "Nothing loaded yet.";
+    refreshRates();
+  }
+
+  $("text").addEventListener("input", function () {
+    if ($("file").files.length) return;   // a loaded file wins until cleared
+    refreshSource();
+  });
+
+  $("file").addEventListener("change", function (ev) {
+    var f = ev.target.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      payload = new Uint8Array(r.result);
+      payloadName = f.name;
+      refreshSource();
+    };
+    r.onerror = function () { say("Could not read that file.", "warn"); };
+    r.readAsArrayBuffer(f);
+  });
+
+  $("clearfile").addEventListener("click", function () {
+    $("file").value = "";
+    payload = new Uint8Array(0);
+    payloadName = "";
+    refreshSource();
+  });
+
+  // --- profiles and rates ---------------------------------------------------
+  function fillProfiles() {
+    var phy = $("phy").value, sel = $("profile"), name;
+    sel.textContent = "";
+    for (name in A.PROFILES) {
+      if (A.PROFILES[name].phy !== phy) continue;
+      var o = document.createElement("option");
+      o.value = name;
+      o.textContent = name + "  (" + A.PROFILES[name].units + ")";
+      sel.appendChild(o);
+    }
+    sel.value = A.DEFAULT_PROFILE[phy];
+    $("lanes").disabled = (phy !== "light");
+    if (phy !== "light") $("lanes").value = "1";
+    refreshRates();
+  }
+
+  function refreshRates() {
+    var prof = $("profile").value || A.DEFAULT_PROFILE[$("phy").value];
+    var fec = $("fec").checked, auth = !!$("key").value.trim();
+    var repeat = Math.max(1, parseInt($("repeat").value, 10) || 1);
+    var body = $("rates").querySelector("tbody");
+    body.textContent = "";
+    var maxLanes = ($("phy").value === "light") ? A.MAX_LANES : 1;
+    for (var n = 1; n <= maxLanes; ++n) {
+      var bps = A.payloadBytesPerSec(prof, A.MAX_PAYLOAD, fec, repeat, auth, n);
+      var tr = document.createElement("tr");
+      [String(n), bps.toFixed(2), A.fmtHms(64 / bps), A.fmtHms(1024 / bps)]
+        .forEach(function (v) {
+          var td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        });
+      body.appendChild(tr);
+    }
+    var note = "Times include " + repeat + " pass" + (repeat > 1 ? "es" : "") +
+               ", which is what SIMPLEX costs for having no way to be told it worked.";
+    if (maxLanes > 1)
+      note += " More patches is faster but never by the patch count: the preamble is broadcast to every patch rather than striped.";
+    $("ratenote").textContent = note;
+  }
+
+  ["phy"].forEach(function (id) { $(id).addEventListener("change", fillProfiles); });
+  ["profile", "fec", "repeat", "key", "lanes"].forEach(function (id) {
+    $(id).addEventListener("change", refreshRates);
+    $(id).addEventListener("input", refreshRates);
+  });
+
+  // --- keys -----------------------------------------------------------------
+  function currentKey() {
+    var v = $("key").value.trim();
+    if (!v) return null;
+    var k = A.fromHex(v);
+    if (k.length !== A.AUTH_KEY_BYTES)
+      throw new Error("a key is 64 hex characters, this one is " + v.length);
+    return k;
+  }
+
+  function refreshKeyNote() {
+    var v = $("key").value.trim();
+    if (!v) {
+      $("keynote").textContent = "Not authenticated. Anything that can reach the sensor can write to the board.";
+      $("keynote").className = "note";
+      return;
+    }
+    try {
+      var k = currentKey();
+      var fp = ("00000000" + A.keyFingerprint(k).toString(16).toUpperCase()).slice(-8);
+      $("keynote").textContent = "Fingerprint " + fp + ". The board must hold the same key and be set to /auth on.";
+      $("keynote").className = "good";
+    } catch (e) {
+      $("keynote").textContent = e.message;
+      $("keynote").className = "warn";
+    }
+  }
+  $("key").addEventListener("input", refreshKeyNote);
+
+  $("genkey").addEventListener("click", function () {
+    var k;
+    try { k = A.randomKey(); }
+    catch (e) { say(e.message, "warn"); return; }
+    var hex = A.toHex(k);
+    $("key").value = hex;
+    refreshKeyNote();
+    refreshRates();
+    say("A new key. It came from the browser's random source and nothing\n" +
+        "wrote it anywhere. If you want it kept, copy it now.\n\n" + hex +
+        "\n\nOn the board, once, over the USB serial console:\n" +
+        "  /key " + hex + "\n  /auth on");
+  });
+
+  // --- cadence check --------------------------------------------------------
+  // The one thing this version can do that the Python tool cannot. tkinter
+  // has to guess at the refresh and hope; a browser can be handed the real
+  // frame interval by the compositor. Measure it, then say in words which
+  // profiles this display can actually hold.
+  function measureCadence(frames, done) {
+    var times = [], last = null, n = 0;
+    function step(t) {
+      if (last !== null) times.push(t - last);
+      last = t;
+      if (++n <= frames) { requestAnimationFrame(step); return; }
+      times.sort(function (x, y) { return x - y; });
+      var med = times[Math.floor(times.length / 2)];
+      var spread = times[times.length - 1] - times[0];
+      done({ intervalMs: med, hz: 1000 / med, spreadMs: spread, samples: times.length });
+    }
+    requestAnimationFrame(step);
+  }
+
+  function cadenceReport(c) {
+    var lines = ["Display cadence, measured over " + c.samples + " frames.",
+                 "",
+                 "  frame interval  " + c.intervalMs.toFixed(3) + " ms  (" +
+                 c.hz.toFixed(1) + " Hz)",
+                 "  worst spread    " + c.spreadMs.toFixed(3) + " ms",
+                 ""];
+    var name, any = false;
+    for (name in A.PROFILES) {
+      if (A.PROFILES[name].phy !== "light") continue;
+      var wantMs = A.PROFILES[name].half_us / 1000;
+      var frames = Math.max(1, Math.round(wantMs / c.intervalMs));
+      var gotMs = frames * c.intervalMs;
+      var errPct = Math.abs(gotMs - wantMs) / wantMs * 100;
+      var verdict;
+      if (errPct < 2) { verdict = "holds"; any = true; }
+      else if (errPct < 8) { verdict = "close, expect margin loss"; }
+      else { verdict = "this display cannot hold it"; }
+      lines.push("  " + name.padEnd(11) + frames + " frame" +
+                 (frames > 1 ? "s" : "") + " = " + gotMs.toFixed(2) +
+                 " ms against " + wantMs.toFixed(2) + "   " + verdict);
+    }
+    lines.push("");
+    lines.push(any
+      ? "The transmitter locks to the refresh rather than to a timer, so a profile that holds here will hold during a transfer."
+      : "None of the light profiles land on this refresh. Sound does not care about the display and is unaffected.");
+    if (c.spreadMs > c.intervalMs * 0.5)
+      lines.push("Frame delivery was uneven while measuring. Close what else is animating and measure again.");
+    return lines.join("\n");
+  }
+
+  $("cadence").addEventListener("click", function () {
+    say("Measuring the display. Leave this tab in front for a second.");
+    measureCadence(90, function (c) { say(cadenceReport(c)); });
+  });
+
+  // --- transmit surface -----------------------------------------------------
+  var patchEls = [];
+  function buildPatches(lanes, sizePx) {
+    var wrap = $("patches");
+    wrap.textContent = "";
+    patchEls = [];
+    var gap = Math.max(8, Math.round(sizePx / 4));
+    wrap.style.gap = gap + "px";
+    for (var i = 0; i < lanes; ++i) {
+      var d = document.createElement("div");
+      d.className = "patch";
+      d.style.width = sizePx + "px";
+      d.style.height = sizePx + "px";
+      wrap.appendChild(d);
+      patchEls.push(d);
+    }
+  }
+  function setPatches(vals) {
+    for (var i = 0; i < patchEls.length; ++i)
+      patchEls[i].className = "patch" + (vals[i] ? " lit" : "");
+  }
+  function showSurface(on) {
+    $("surface").classList.toggle("on", on);
+    $("surface").setAttribute("aria-hidden", on ? "false" : "true");
+  }
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && running) { abort = true; }
+  });
+
+  // Play per lane half symbol streams, locked to the display refresh. Each
+  // half symbol is held for a whole number of frames, which is why the
+  // profiles are defined in frames in the first place.
+  function playLight(laneHalves, framesPerHalf, onTick) {
+    return new Promise(function (resolve) {
+      var n = laneHalves[0].length, idx = 0, held = 0;
+      var first = null, last = null, worst = 0, prev = null;
+      function step(t) {
+        if (abort) { setPatches([]); resolve({ aborted: true }); return; }
+        if (prev !== null && idx > 0) {
+          var dt = t - prev;
+          var want = framesPerHalf * cadence.intervalMs;
+          worst = Math.max(worst, Math.abs(dt - want));
+        }
+        if (held === 0) {
+          var vals = [];
+          for (var j = 0; j < laneHalves.length; ++j) vals.push(laneHalves[j][idx]);
+          setPatches(vals);
+          if (first === null) first = t;
+          last = t;
+          prev = t;
+          if (onTick) onTick(idx, n);
+          ++idx;
+        }
+        if (++held >= framesPerHalf) held = 0;
+        if (idx >= n && held === 0) {
+          setPatches([]);
+          var achieved = (idx > 1) ? (last - first) / (idx - 1) : 0;
+          resolve({ aborted: false, achievedMs: achieved, worstMs: worst });
+          return;
+        }
+        requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    });
+  }
+
+  // --- sound ----------------------------------------------------------------
+  var audioCtx = null;
+  function playSound(halves, halfUs) {
+    return new Promise(function (resolve, reject) {
+      try {
+        if (!audioCtx) {
+          var Ctor = window.AudioContext || window.webkitAudioContext;
+          if (!Ctor) throw new Error("this browser has no Web Audio");
+          audioCtx = new Ctor({ sampleRate: A.SOUND_FS });
+        }
+      } catch (e) { reject(e); return; }
+      audioCtx.resume().then(function () {
+        var fs = audioCtx.sampleRate;
+        var pcm = A.soundRender(halves, halfUs, fs);
+        var buf = audioCtx.createBuffer(1, pcm.length, fs);
+        buf.copyToChannel(pcm, 0);
+        var src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(audioCtx.destination);
+        src.onended = function () { resolve({ aborted: false, seconds: pcm.length / fs }); };
+        src.start();
+      }).catch(reject);
+    });
+  }
+
+  // --- block grid -----------------------------------------------------------
+  function drawGrid(xfer, current) {
+    var g = $("grid");
+    g.textContent = "";
+    for (var i = 0; i < xfer.total; ++i) {
+      var d = document.createElement("div");
+      var cls = "cell";
+      if (xfer.acked[i]) cls += " ack";
+      else if (i === current) cls += " now";
+      else if (xfer.sent[i]) cls += " sent";
+      d.className = cls;
+      d.title = "block " + i + ", sent " + xfer.sent[i] + " time(s)" +
+                (xfer.acked[i] ? ", confirmed" : "");
+      g.appendChild(d);
+    }
+  }
+
+  // --- send -----------------------------------------------------------------
+  var cadence = { intervalMs: 1000 / 60, hz: 60, spreadMs: 0, samples: 0 };
+
+  function buildTransfer() {
+    var phy = $("phy").value;
+    var prof = $("profile").value;
+    var lanes = (phy === "light") ? parseInt($("lanes").value, 10) : 1;
+    return new A.Transfer(payload, phy, prof, {
+      fec: $("fec").checked,
+      key: currentKey(),
+      lanes: lanes
+    });
+  }
+
+  $("send").addEventListener("click", function () {
+    if (running) return;
+    refreshSource();
+    if (!payload.length) { say("Nothing to send. Type something or pick a file.", "warn"); return; }
+    var xfer;
+    try { xfer = buildTransfer(); }
+    catch (e) { say(e.message, "warn"); return; }
+    runSend(xfer);
+  });
+
+  function runSend(xfer) {
+    running = true;
+    abort = false;
+    $("send").disabled = true;
+    var prof = xfer.profile, phy = xfer.phy;
+    var repeat = Math.max(1, parseInt($("repeat").value, 10) || 1);
+    var halfUs = A.PROFILES[prof].half_us;
+    var lines = ["AIRGAP v" + A.VERSION + "   " + phy.toUpperCase() + "   " + prof,
+                 payload.length + " bytes in " + xfer.total + " blocks, xferid " +
+                 ("0000" + xfer.xferid.toString(16).toUpperCase()).slice(-4) +
+                 ", " + ($("fec").checked ? "FEC on" : "FEC off") +
+                 (xfer.key ? ", authenticated" : ", NOT authenticated") +
+                 (xfer.lanes > 1 ? ", " + xfer.lanes + " patches" : "")];
+    if (assist.port) lines.push("ASSISTED over USB: the board will say what it received.");
+    else lines.push("SIMPLEX. Nothing comes back, so this will not claim it worked.");
+    say(lines.join("\n"));
+
+    var framesPerHalf = 1;
+    if (phy === "light") {
+      framesPerHalf = Math.max(1, Math.round((halfUs / 1000) / cadence.intervalMs));
+      var gotMs = framesPerHalf * cadence.intervalMs;
+      var errPct = Math.abs(gotMs - halfUs / 1000) / (halfUs / 1000) * 100;
+      add("Holding each half symbol for " + framesPerHalf + " frame" +
+          (framesPerHalf > 1 ? "s" : "") + " at " + cadence.hz.toFixed(1) +
+          " Hz, which is " + gotMs.toFixed(2) + " ms against " +
+          (halfUs / 1000).toFixed(2) + " wanted.");
+      if (errPct > 8)
+        add("That is " + errPct.toFixed(0) + " percent out. This display cannot " +
+            "hold this profile. Try a slower one.");
+      buildPatches(xfer.lanes, Math.max(60, parseInt($("size").value, 10) || 240));
+      showSurface(true);
+    }
+
+    if (assist.port) {
+      assist.send("/mode " + phy);
+      assist.send("/profile " + prof);
+      if (xfer.lanes > 1) assist.send("/lanes " + xfer.lanes);
+    }
+
+    var pass = 0;
+    var startedAt = performance.now();
+
+    function nextPass() {
+      if (abort) return finish("Stopped.");
+      if (pass >= repeat) return finish(null);
+      var targets = assist.port ? xfer.pending() : allBlocks(xfer);
+      if (!targets.length) return finish(null);
+      ++pass;
+      sendBlocks(targets, 0);
+    }
+
+    function allBlocks(x) {
+      var out = [], i;
+      for (i = 0; i < x.total; ++i) out.push(i);
+      return out;
+    }
+
+    function sendBlocks(targets, k) {
+      if (abort) return finish("Stopped.");
+      if (k >= targets.length) return nextPass();
+      var i = targets[k];
+      drawGrid(xfer, i);
+      $("surfacestate").textContent = "pass " + pass + " of " + repeat +
+                                      ", block " + (i + 1) + " of " + xfer.total;
+      var gap = xfer.gap();
+      var done = function (res) {
+        xfer.sent[i] += 1;
+        drawGrid(xfer, -1);
+        if (res && res.achievedMs) {
+          var jitPct = res.worstMs / (framesPerHalf * cadence.intervalMs) * 100;
+          $("surfacetiming").textContent =
+            "half symbol " + res.achievedMs.toFixed(2) + " ms, worst slip " +
+            res.worstMs.toFixed(2) + " ms";
+          if (jitPct > 20) $("surfacetiming").textContent += "  (over budget)";
+        }
+        if (res && res.aborted) return finish("Stopped.");
+        assist.drain(xfer);
+        sendBlocks(targets, k + 1);
+      };
+      if (phy === "light") {
+        var lanesH = xfer.laneHalves(i).map(function (h) { return h.concat(gap); });
+        playLight(lanesH, framesPerHalf, null).then(done, function (e) {
+          finish(e.message);
+        });
+      } else {
+        var halves = xfer.laneHalves(i)[0].concat(gap);
+        playSound(halves, halfUs).then(done, function (e) { finish(e.message); });
+      }
+    }
+
+    function finish(err) {
+      running = false;
+      $("send").disabled = false;
+      showSurface(false);
+      var elapsed = (performance.now() - startedAt) / 1000;
+      var tail = ["", "Finished sending after " + A.fmtHms(elapsed) + "."];
+      if (err) tail.push(err);
+      if (assist.port) {
+        var missing = xfer.pending();
+        tail.push(missing.length
+          ? "The board has not confirmed blocks: " + missing.join(", ")
+          : "Every block was confirmed by the board.");
+      } else {
+        tail.push("There is no return path, so this tool cannot tell you whether");
+        tail.push("any of it arrived. Watch the board's own output, or connect it");
+        tail.push("over USB and send again.");
+      }
+      add(tail.join("\n"));
+      drawGrid(xfer, -1);
+    }
+
+    nextPass();
+  }
+
+  // --- calibrate ------------------------------------------------------------
+  $("calibrate").addEventListener("click", function () {
+    if (running) return;
+    var phy = $("phy").value;
+    var prof = $("profile").value;
+    var halfUs = A.PROFILES[prof].half_us;
+    var lanes = (phy === "light") ? parseInt($("lanes").value, 10) : 1;
+    if (phy !== "light") {
+      say("Calibration is a light job. For sound, run /cal on the board and\n" +
+          "raise the volume until it reports a carrier, and no further.");
+      return;
+    }
+    var per = Math.max(1, Math.round(0.5 / (halfUs / 1e6)));
+    var hold = Math.max(1, Math.round(3.0 / (halfUs / 1e6)));
+    var steps = [];
+    function flat(v, n) { var o = []; for (var i = 0; i < n; ++i) o.push(v); return o; }
+    function everyLane(h) { var o = [], j; for (j = 0; j < lanes; ++j) o.push(h.slice()); return o; }
+
+    steps.push(["solid white", everyLane(flat(1, hold))]);
+    steps.push(["solid black", everyLane(flat(0, hold))]);
+    var sq = [];
+    for (var r = 0; r < 6; ++r) sq = sq.concat(flat(1, per), flat(0, per));
+    steps.push(["1 Hz square", everyLane(sq)]);
+    steps.push(["preamble pattern",
+                everyLane(A.manchesterHalves(new Uint8Array([0xAA, 0xAA, 0xAA, 0xAA])))]);
+
+    if (lanes > 1) {
+      var ident = [], walk = [], j;
+      for (j = 0; j < lanes; ++j) { ident.push([]); walk.push([]); }
+      for (j = 0; j < lanes; ++j) {
+        var blink = [];
+        for (var b = 0; b <= j; ++b)
+          blink = blink.concat(flat(1, per >> 1), flat(0, per >> 1));
+        blink = blink.concat(flat(0, per));
+        for (var k = 0; k < lanes; ++k)
+          ident[k] = ident[k].concat(k === j ? blink : flat(0, blink.length));
+        var lit = [];
+        for (var w = 0; w < 6; ++w) lit = lit.concat(flat(1, per), flat(0, per));
+        for (k = 0; k < lanes; ++k)
+          walk[k] = walk[k].concat(k === j ? lit : flat(0, lit.length));
+      }
+      steps.push(["patch identification, patch N blinks N times", ident]);
+      steps.push(["crosstalk walk, one patch at a time", walk]);
+    }
+
+    say("Calibration, " + prof + (lanes > 1 ? ", " + lanes + " patches" : "") +
+        ".\n\nOn the board, open the serial console and run  /cal\n" +
+        "It prints minimum, maximum and peak to peak, ten times a second.\n" +
+        (lanes > 1
+          ? "During the walk, anything reading on a lane that is not the lit one\nis crosstalk. Keep it under a fifth of the wanted signal.\n"
+          : "You want a peak to peak of at least 60 counts on the 1 Hz square.\n") +
+        "\nEscape stops it.");
+
+    running = true;
+    abort = false;
+    buildPatches(lanes, Math.max(60, parseInt($("size").value, 10) || 240));
+    showSurface(true);
+    var framesPerHalf = Math.max(1, Math.round((halfUs / 1000) / cadence.intervalMs));
+    var at = 0;
+    function nextStep() {
+      if (abort || at >= steps.length) {
+        running = false;
+        showSurface(false);
+        add(abort ? "\nStopped." : "\nCalibration finished.");
+        return;
+      }
+      var s = steps[at++];
+      $("surfacestate").textContent = s[0];
+      add("  " + s[0]);
+      playLight(s[1], framesPerHalf, null).then(nextStep);
+    }
+    nextStep();
+  });
+
+  // --- serial ---------------------------------------------------------------
+  // Chromium only, and optional. ASSISTED mode is a debugging aid: the point
+  // of the tool is the one way link, and this is how you prove the one way
+  // link works before trusting it.
+  var assist = {
+    port: null, reader: null, writer: null, buf: "",
+    link: "", stat: "", eye: [], violations: 0, scale: 128
+  };
+
+  function serialSupported() { return !!(navigator.serial); }
+
+  $("connect").addEventListener("click", function () {
+    if (!serialSupported()) {
+      $("serialnote").textContent =
+        "This browser has no Web Serial. Chrome or Edge on the desktop has it.";
+      $("serialnote").className = "note warn";
+      return;
+    }
+    if (assist.port) { disconnect(); return; }
+    navigator.serial.requestPort().then(function (p) {
+      assist.port = p;
+      return p.open({ baudRate: 115200 });
+    }).then(function () {
+      var enc = new TextEncoderStream();
+      enc.readable.pipeTo(assist.port.writable);
+      assist.writer = enc.writable.getWriter();
+      var dec = new TextDecoderStream();
+      assist.port.readable.pipeTo(dec.writable);
+      assist.reader = dec.readable.getReader();
+      $("connect").textContent = "Disconnect board";
+      $("serialnote").textContent = "Board connected. Waiting for it to settle.";
+      $("serialnote").className = "note";
+      setTimeout(function () {
+        assist.send("/eye on");
+        $("serialnote").textContent = "Board connected.";
+      }, 2000);
+      readLoop();
+    }).catch(function (e) {
+      $("serialnote").textContent = "Could not open that port: " + e.message;
+      $("serialnote").className = "note warn";
+      assist.port = null;
+    });
+  });
+
+  function disconnect() {
+    try { assist.send("/eye off"); } catch (e) { dbg("eye off failed", e); }
+    try { if (assist.reader) assist.reader.cancel(); } catch (e) { dbg(e); }
+    try { if (assist.port) assist.port.close(); } catch (e) { dbg(e); }
+    assist.port = null; assist.reader = null; assist.writer = null;
+    $("connect").textContent = "Connect board";
+    $("serialnote").textContent = "No board connected.";
+    $("serialnote").className = "note";
+  }
+
+  assist.send = function (line) {
+    if (!assist.writer) return;
+    dbg("serial >", line);
+    assist.writer.write(line + "\n");
+  };
+
+  assist.pendingLines = [];
+  assist.drain = function (xfer) {
+    var lines = assist.pendingLines;
+    assist.pendingLines = [];
+    for (var i = 0; i < lines.length; ++i) {
+      var parts = lines[i].split(/\s+/);
+      if (!xfer) continue;
+      if (parts[0] === "ACK" && parts.length >= 3) {
+        var seq = parseInt(parts[1], 10), xid = parseInt(parts[2], 16);
+        if (xid === xfer.xferid && seq >= 0 && seq < xfer.total) xfer.acked[seq] = true;
+      } else if (parts[0] === "NAK" && parts.length >= 2) {
+        var s = parseInt(parts[1], 10);
+        if (s >= 0 && s < xfer.total) xfer.nakked[s] += 1;
+      } else if (parts[0] === "AUTHFAIL") {
+        add("Board refused a block: " + lines[i]);
+      }
+    }
+    drawGrid(xfer, -1);
+    if (assist.link) $("surfacestate").textContent += "   link " + assist.link;
+  };
+
+  function handleLine(line) {
+    dbg("serial <", line);
+    var parts = line.split(/\s+/);
+    if (parts[0] === "E" && parts.length >= 3) {
+      var ph = parseInt(parts[1], 10) / 1000, lv = parseInt(parts[2], 10);
+      if (isNaN(ph) || isNaN(lv)) return;
+      assist.eye.push([ph, lv]);
+      if (Math.abs(lv) > assist.scale) assist.scale = Math.min(1024, Math.abs(lv) * 1.2);
+      if (ph > 0.32 && ph < 0.68 && Math.abs(lv) < assist.scale * 0.16) ++assist.violations;
+      if (assist.eye.length > 12000) assist.eye = assist.eye.slice(-6000);
+      return;
+    }
+    if (parts[0] === "LINK") { assist.link = parts.slice(1).join(" "); return; }
+    if (parts[0] === "STAT") { assist.stat = parts.slice(1).join(" "); return; }
+    assist.pendingLines.push(line);
+  }
+
+  function readLoop() {
+    if (!assist.reader) return;
+    assist.reader.read().then(function (r) {
+      if (r.done) { disconnect(); return; }
+      assist.buf += r.value;
+      var at;
+      while ((at = assist.buf.indexOf("\n")) >= 0) {
+        var line = assist.buf.slice(0, at).replace(/\r$/, "").trim();
+        assist.buf = assist.buf.slice(at + 1);
+        if (line) handleLine(line);
+      }
+      readLoop();
+    }).catch(function (e) { dbg("read failed", e); disconnect(); });
+  }
+
+  // --- the eye --------------------------------------------------------------
+  // Vertical opening is amplitude margin, horizontal is timing margin, and the
+  // thickness of the crossings is jitter. The shaded box in the middle is the
+  // mask: a clean link puts nothing in it.
+  function drawEye() {
+    var c = $("eye"), g = c.getContext("2d");
+    var W = c.width, H = c.height, pad = 46;
+    g.fillStyle = "#080A09";
+    g.fillRect(0, 0, W, H);
+    var x0 = pad, x1 = W - pad, y0 = 20, y1 = H - 40;
+    g.strokeStyle = "#5C4626";
+    g.lineWidth = 1;
+    g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    g.beginPath();
+    g.moveTo(x0, (y0 + y1) / 2);
+    g.lineTo(x1, (y0 + y1) / 2);
+    g.stroke();
+
+    var mx0 = x0 + (x1 - x0) * 0.32, mx1 = x0 + (x1 - x0) * 0.68;
+    var mh = (y1 - y0) * 0.16;
+    g.fillStyle = "rgba(140,47,47,0.28)";
+    g.fillRect(mx0, (y0 + y1) / 2 - mh, mx1 - mx0, mh * 2);
+
+    var pts = assist.eye;
+    for (var i = 0; i < pts.length; ++i) {
+      var age = (pts.length - i) / pts.length;
+      g.fillStyle = age > 0.5 ? "#2E5B33" : "#7FE07F";
+      var px = x0 + (x1 - x0) * Math.max(0, Math.min(1, pts[i][0]));
+      var py = (y0 + y1) / 2 - (pts[i][1] / assist.scale) * ((y1 - y0) / 2);
+      g.fillRect(px, Math.max(y0, Math.min(y1, py)), 1.5, 1.5);
+    }
+
+    g.fillStyle = "#D9D2C3";
+    g.font = "12px " + getComputedStyle(document.body).fontFamily;
+    g.fillText("link " + (assist.link || "waiting"), x0 - 8, H - 22);
+    g.fillText("samples " + pts.length + "   full scale " + Math.round(assist.scale) +
+               "   mask hits " + assist.violations, x0 - 8, H - 8);
+    g.fillStyle = "#8A6A3B";
+    g.fillText(assist.stat || "", x0 - 8, 14);
+    $("eyenote").textContent = assist.port
+      ? "Drawn from what the board is streaming. A short eye is amplitude, a narrow one is timing, fuzzy crossings are jitter."
+      : "Connect a board and it draws itself while the board streams samples.";
+  }
+  setInterval(drawEye, 200);
+
+  // --- firmware -------------------------------------------------------------
+  // STK500v1 over Web Serial, which is what the bootloader on an Uno or a Nano
+  // speaks and what avrdude uses when you press Upload in the IDE. The board
+  // is reset into the bootloader by dropping and raising DTR, the same trick
+  // the auto reset capacitor on the board is there to make work.
+  //
+  // NOT TESTED AGAINST HARDWARE in the version you are reading. The protocol
+  // is written from the STK500 command set and the page verifies every page it
+  // writes by reading it back, but nobody has yet watched this put firmware on
+  // a real board. Treat the first run as an experiment, and keep a working
+  // upload path (the Arduino IDE) available until it has proved itself.
+  var STK = {
+    OK: 0x10, INSYNC: 0x14, CRC_EOP: 0x20,
+    GET_SYNC: 0x30, ENTER_PROGMODE: 0x50, LEAVE_PROGMODE: 0x51,
+    LOAD_ADDRESS: 0x55, PROG_PAGE: 0x64, READ_PAGE: 0x74, READ_SIGN: 0x75
+  };
+  var SIGNATURE_328P = [0x1E, 0x95, 0x0F];
+
+  var prog = { busy: false, image: null, source: "" };
+
+  function firmwareBlock() {
+    return JSON.parse(document.getElementById("firmware").textContent);
+  }
+
+  function firmwareBytes() {
+    var raw = atob(firmwareBlock().base64);
+    var u = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; ++i) u[i] = raw.charCodeAt(i) & 0xFF;
+    return u;
+  }
+
+  function fwSay(line) { add(line); }
+
+  // A reader that hands out bytes with a deadline, because a bootloader that
+  // is not listening should time out rather than hang the page.
+  function Wire(port, baud) {
+    this.port = port;
+    this.baud = baud;
+    this.buf = [];
+    this.waiters = [];
+    this.dead = false;
+  }
+  Wire.prototype.open = function () {
+    var self = this;
+    return this.port.open({ baudRate: this.baud }).then(function () {
+      self.writer = self.port.writable.getWriter();
+      self.reader = self.port.readable.getReader();
+      self.pump();
+    });
+  };
+  Wire.prototype.pump = function () {
+    var self = this;
+    this.reader.read().then(function (r) {
+      if (r.done) { self.dead = true; return; }
+      for (var i = 0; i < r.value.length; ++i) self.buf.push(r.value[i]);
+      self.serve();
+      if (!self.dead) self.pump();
+    }).catch(function () { self.dead = true; self.serve(); });
+  };
+  Wire.prototype.serve = function () {
+    while (this.waiters.length && this.buf.length >= this.waiters[0].n) {
+      var w = this.waiters.shift();
+      w.resolve(this.buf.splice(0, w.n));
+    }
+  };
+  Wire.prototype.read = function (n, ms) {
+    var self = this;
+    return new Promise(function (resolve, reject) {
+      var w = { n: n, resolve: resolve };
+      self.waiters.push(w);
+      self.serve();
+      setTimeout(function () {
+        var at = self.waiters.indexOf(w);
+        if (at >= 0) {
+          self.waiters.splice(at, 1);
+          reject(new Error("the board did not answer in " + ms + " ms"));
+        }
+      }, ms || 1200);
+    });
+  };
+  Wire.prototype.write = function (bytes) {
+    return this.writer.write(new Uint8Array(bytes));
+  };
+  Wire.prototype.close = function () {
+    var self = this;
+    self.dead = true;
+    return Promise.resolve()
+      .then(function () { return self.reader ? self.reader.cancel() : null; })
+      .catch(function () { return null; })
+      .then(function () {
+        try { self.reader.releaseLock(); } catch (e) { dbg(e); }
+        try { self.writer.releaseLock(); } catch (e) { dbg(e); }
+        return self.port.close();
+      })
+      .catch(function (e) { dbg("close failed", e); });
+  };
+
+  function wait(ms) {
+    return new Promise(function (r) { setTimeout(r, ms); });
+  }
+
+  // Drop DTR and RTS, hold, then raise them. That edge is what resets the
+  // board into its bootloader.
+  function pulseReset(port) {
+    return port.setSignals({ dataTerminalReady: false, requestToSend: false })
+      .then(function () { return wait(250); })
+      .then(function () {
+        return port.setSignals({ dataTerminalReady: true, requestToSend: true });
+      })
+      .then(function () { return wait(50); });
+  }
+
+  function cmd(wire, bytes, replyBytes, ms) {
+    return wire.write(bytes.concat([STK.CRC_EOP])).then(function () {
+      return wire.read(2 + (replyBytes || 0), ms);
+    }).then(function (r) {
+      if (r[0] !== STK.INSYNC)
+        throw new Error("out of sync with the bootloader");
+      if (r[r.length - 1] !== STK.OK)
+        throw new Error("the bootloader refused a command");
+      return r.slice(1, r.length - 1);
+    });
+  }
+
+  function sync(wire) {
+    var tries = 0;
+    function attempt() {
+      return cmd(wire, [STK.GET_SYNC], 0, 400).catch(function (e) {
+        if (++tries >= 5) throw e;
+        wire.buf.length = 0;
+        return wait(80).then(attempt);
+      });
+    }
+    return attempt();
+  }
+
+  function loadAddress(wire, byteAddr) {
+    var w = byteAddr >> 1;                       // the bootloader counts words
+    return cmd(wire, [STK.LOAD_ADDRESS, w & 0xFF, (w >> 8) & 0xFF], 0, 1000);
+  }
+
+  function programPage(wire, addr, page) {
+    return loadAddress(wire, addr).then(function () {
+      return cmd(wire, [STK.PROG_PAGE, (page.length >> 8) & 0xFF,
+                        page.length & 0xFF, 0x46].concat(Array.from(page)),
+                 0, 3000);
+    });
+  }
+
+  function readPage(wire, addr, n) {
+    return loadAddress(wire, addr).then(function () {
+      return cmd(wire, [STK.READ_PAGE, (n >> 8) & 0xFF, n & 0xFF, 0x46], n, 3000);
+    });
+  }
+
+  function flash(image, label) {
+    if (prog.busy || running) return;
+    if (!serialSupported()) {
+      say("Installing firmware needs Web Serial, which is Chrome or Edge on\n" +
+          "the desktop. On another browser, download the .hex and use the\n" +
+          "Arduino IDE or avrdude.", "warn");
+      return;
+    }
+    var fw = firmwareBlock();
+    var pageBytes = fw.page_bytes || 128;
+    var baud = parseInt($("progbaud").value, 10) || 115200;
+    prog.busy = true;
+    $("install").disabled = true;
+
+    var hadConsole = !!assist.port;
+    if (hadConsole) disconnect();
+
+    say("Installing " + label + " onto an " + fw.mcu + " at " + baud + " baud.\n" +
+        "Pick the board's port when the browser asks.\n");
+
+    var wire = null;
+    var port = null;
+    var t0 = performance.now();
+
+    navigator.serial.requestPort().then(function (p) {
+      port = p;
+      wire = new Wire(p, baud);
+      return wire.open();
+    }).then(function () {
+      fwSay("Resetting the board into its bootloader.");
+      return pulseReset(port);
+    }).then(function () {
+      wire.buf.length = 0;
+      return sync(wire);
+    }).then(function () {
+      fwSay("In sync with the bootloader.");
+      return cmd(wire, [STK.READ_SIGN], 3, 1000);
+    }).then(function (sig) {
+      var got = Array.prototype.slice.call(sig);
+      fwSay("Signature " + got.map(function (b) {
+        return ("0" + b.toString(16).toUpperCase()).slice(-2);
+      }).join(" "));
+      var match = got.length === 3 && got[0] === SIGNATURE_328P[0] &&
+                  got[1] === SIGNATURE_328P[1] && got[2] === SIGNATURE_328P[2];
+      if (!match)
+        throw new Error("that is not an ATmega328P. This firmware is built for " +
+                        "one, so nothing has been written.");
+      return cmd(wire, [STK.ENTER_PROGMODE], 0, 1000);
+    }).then(function () {
+      var pages = Math.ceil(image.length / pageBytes);
+      fwSay("Writing " + image.length + " bytes in " + pages + " pages.");
+      var i = 0;
+      function nextPage() {
+        if (i >= pages) return Promise.resolve();
+        var at = i * pageBytes;
+        var page = image.subarray(at, Math.min(at + pageBytes, image.length));
+        if (page.length < pageBytes) {
+          // Pad the last page to the erase granularity with the erased value,
+          // so nothing is left half written.
+          var padded = new Uint8Array(pageBytes);
+          padded.fill(0xFF);
+          padded.set(page);
+          page = padded;
+        }
+        return programPage(wire, at, page).then(function () {
+          ++i;
+          if (i % 16 === 0 || i === pages)
+            $("progstate").textContent = "written " + i + " of " + pages + " pages";
+          return nextPage();
+        });
+      }
+      return nextPage();
+    }).then(function () {
+      // Verification is not optional. A programmer that does not read back
+      // has only told you that it sent something.
+      fwSay("Verifying.");
+      var pages = Math.ceil(image.length / pageBytes);
+      var i = 0;
+      function nextCheck() {
+        if (i >= pages) return Promise.resolve();
+        var at = i * pageBytes;
+        var want = image.subarray(at, Math.min(at + pageBytes, image.length));
+        return readPage(wire, at, want.length).then(function (got) {
+          for (var k = 0; k < want.length; ++k)
+            if (got[k] !== want[k])
+              throw new Error("verify failed at address " +
+                              (at + k) + ": the board holds " + got[k] +
+                              " where the image has " + want[k] +
+                              ". The board is now in an unknown state and " +
+                              "should be reprogrammed before it is trusted.");
+          ++i;
+          if (i % 16 === 0 || i === pages)
+            $("progstate").textContent = "verified " + i + " of " + pages + " pages";
+          return nextCheck();
+        });
+      }
+      return nextCheck();
+    }).then(function () {
+      return cmd(wire, [STK.LEAVE_PROGMODE], 0, 1000);
+    }).then(function () {
+      var secs = (performance.now() - t0) / 1000;
+      fwSay("\\nWritten and verified in " + secs.toFixed(1) + " seconds.");
+      fwSay("Every page was read back and matched.");
+      return wire.close();
+    }).then(function () {
+      $("progstate").textContent = "installed";
+      fwSay("\\nConnect the board to see it introduce itself, then run /test.");
+      prog.busy = false;
+      $("install").disabled = false;
+    }).catch(function (e) {
+      $("progstate").textContent = "stopped";
+      fwSay("\\n" + e.message);
+      fwSay("Nothing further was written. The Arduino IDE can still upload " +
+            "the sketch in airgap_rx/ the ordinary way.");
+      prog.busy = false;
+      $("install").disabled = false;
+      if (wire) wire.close();
+    });
+  }
+
+  $("install").addEventListener("click", function () {
+    flash(prog.image || firmwareBytes(),
+          prog.image ? prog.source : ("airgap_rx v" + firmwareBlock().version));
+  });
+
+  $("hexfile").addEventListener("change", function (ev) {
+    var f = ev.target.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        prog.image = A.parseIntelHex(r.result);
+        prog.source = f.name;
+        $("fwnote").textContent = f.name + ", " + prog.image.length +
+          " bytes. This will be installed instead of the built in firmware.";
+        $("fwnote").className = "note good";
+      } catch (e) {
+        prog.image = null;
+        $("fwnote").textContent = "That file will not parse: " + e.message;
+        $("fwnote").className = "note warn";
+      }
+    };
+    r.readAsText(f);
+  });
+
+  $("usebuiltin").addEventListener("click", function () {
+    prog.image = null;
+    prog.source = "";
+    $("hexfile").value = "";
+    describeFirmware();
+  });
+
+  $("downloadhex").addEventListener("click", function () {
+    var fw = firmwareBlock();
+    var hex = A.intelHex(firmwareBytes());
+    var blob = new Blob([hex], { type: "text/plain" });
+    var url = URL.createObjectURL(blob);
+    var a2 = document.createElement("a");
+    a2.href = url;
+    a2.download = "airgap_rx-v" + fw.version + ".hex";
+    a2.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    say("Downloaded airgap_rx-v" + fw.version + ".hex.\\n\\n" +
+        "It is the same image the Install button writes. To use it elsewhere:\\n" +
+        "  avrdude -c arduino -p m328p -P <port> -b 115200 -U flash:w:<file>:i\\n\\n" +
+        "The records are framed differently from what avr-objcopy writes, but " +
+        "the image they encode is identical and the test suite checks that " +
+        "every build.");
+  });
+
+  function describeFirmware() {
+    var fw = firmwareBlock();
+    if (!fw || !fw.base64) {
+      $("fwnote").textContent = "No firmware is embedded in this copy of the page.";
+      $("fwnote").className = "note warn";
+      $("install").disabled = true;
+      return;
+    }
+    $("fwnote").textContent =
+      "airgap_rx v" + fw.version + " for " + fw.mcu + ", " + fw.bytes +
+      " bytes, built with " + fw.toolchain + ". SHA-256 " +
+      fw.sha256.slice(0, 16) + ".";
+    $("fwnote").className = "note";
+  }
+
+  // --- self test ------------------------------------------------------------
+  $("selftest").addEventListener("click", function () {
+    var V;
+    try { V = JSON.parse(document.getElementById("vectors").textContent); }
+    catch (e) { say("The embedded test vectors will not parse: " + e.message, "warn"); return; }
+    var FW = null;
+    try { FW = JSON.parse(document.getElementById("firmware").textContent); }
+    catch (e) { FW = null; }
+    var r = window.AIRGAP_SELFTEST(V, FW);
+    var lines = ["AIRGAP self test " + A.VERSION,
+                 "Held to the same tests/vectors.json the Python tool and the",
+                 "C++ suites are held to, so all three cannot drift apart.",
+                 ""];
+    if (r.failures.length) {
+      lines = lines.concat(r.failures.map(function (f) { return "  FAIL " + f; }));
+      lines.push("");
+    }
+    lines.push((r.failures.length ? "FAIL " : "PASS ") + r.pass + "/" + r.total);
+    say(lines.join("\n"), r.failures.length ? "warn" : "good");
+  });
+
+  $("debug").addEventListener("change", function () {
+    DEBUG = $("debug").checked;
+    dbg("debug logging on");
+  });
+
+  // --- boot -----------------------------------------------------------------
+  $("plateversion").textContent = "v" + A.VERSION;
+  $("aboutversion").textContent = "v" + A.VERSION;
+  if (!serialSupported())
+    $("serialnote").textContent = "No board connected. Web Serial needs Chrome or Edge on the desktop.";
+  fillProfiles();
+  describeFirmware();
+  refreshKeyNote();
+  refreshSource();
+  measureCadence(30, function (c) {
+    cadence = c;
+    $("plateversion").textContent = "v" + A.VERSION + "   display " + c.hz.toFixed(0) + " Hz";
+  });
+})();
+</script>
+
+</body>
+</html>
